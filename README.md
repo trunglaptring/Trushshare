@@ -1,0 +1,126 @@
+# F&B Workforce Marketplace
+
+A two-sided recruitment marketplace connecting F&B businesses and store recruitment channels with student and part-time workers.
+
+The platform focuses on verified identity and business records, store-level recruitment channels, immutable agreed work terms, bilateral factual feedback (with **no** public rankings or trust scores), and neutral dispute administration.
+
+---
+
+## Tech Stack
+
+- **Framework**: Next.js 16 (App Router, `src/` directory)
+- **Language**: TypeScript (strict mode + `noUncheckedIndexedAccess`)
+- **Styling**: Tailwind CSS v4
+- **Backend & Auth**: Supabase PostgreSQL, Supabase Auth (`@supabase/ssr`), Supabase Storage
+- **Validation & Forms**: Zod, React Hook Form (`@hookform/resolvers`)
+
+---
+
+## Folder Structure
+
+```text
+├── docs/
+│   └── database-architecture.md     # Database schema, constraints, indexes, and RLS proposal
+├── supabase/
+│   ├── migrations/
+│   │   ├── 20261205000001_initial_schema.sql
+│   │   ├── 20261205000002_security_and_state_hardening.sql
+│   │   └── 20261205000003_storage_buckets_and_rls.sql
+│   └── tests/
+│       └── security_and_state_tests.sql
+├── src/
+│   ├── app/                         # Next.js App Router layouts, pages, and global styles
+│   ├── components/
+│   │   ├── layout/                  # AppHeader, AppFooter, PageContainer
+│   │   └── ui/                      # Design system primitives (Button, Badge, Card, Input, etc.)
+│   ├── lib/
+│   │   ├── env.ts                   # Zod-validated public environment configuration
+│   │   ├── utils.ts                 # Shared pure utilities
+│   │   └── supabase/                # Browser, Server, Middleware/Proxy clients & DB types
+│   ├── modules/                     # Modular monolith domain boundaries
+│   │   ├── admin/
+│   │   ├── applications/
+│   │   ├── auth/
+│   │   ├── businesses/
+│   │   ├── channels/
+│   │   ├── disputes/
+│   │   ├── feedback/
+│   │   ├── jobs/
+│   │   ├── profiles/
+│   │   └── transactions/
+│   └── proxy.ts                     # Request proxy refreshing Supabase Auth cookies
+├── .env.example                     # Required environment variable template
+├── AGENTS.md                        # Project engineering, security, and business rules
+└── package.json
+```
+
+---
+
+## Development Instructions
+
+### 1. Prerequisites
+
+- Node.js >= 20 (tested with Node v26.14.0)
+- npm >= 10
+- A Supabase project (PostgreSQL + Auth + Storage)
+
+### 2. Install Dependencies
+
+```bash
+npm install
+```
+
+### 3. Configure Environment Variables
+
+Copy `.env.example` to `.env.local` and supply your Supabase project values:
+
+```bash
+cp .env.example .env.local
+```
+
+Required variables in `.env.local`:
+
+- `NEXT_PUBLIC_APP_URL` (e.g. `http://localhost:3000`)
+- `NEXT_PUBLIC_SUPABASE_URL`
+- `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+
+> Never commit `.env.local` or real credentials, and never expose `SUPABASE_SERVICE_ROLE_KEY` to client code or `NEXT_PUBLIC_*` variables.
+
+### 4. Review & Apply Database Migration
+
+1. Review the proposed schema, hardening migrations, and RLS policies in [docs/database-architecture.md](docs/database-architecture.md) and `supabase/migrations/`.
+2. Link your Supabase project and push migrations:
+   ```bash
+   npx supabase link --project-ref <your-project-ref>
+   npx supabase db push
+   ```
+3. Run the transactional security & state-machine SQL test suite (rolls back cleanly):
+   ```bash
+   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/tests/security_and_state_tests.sql
+   ```
+4. Regenerate strict TypeScript database types:
+   ```bash
+   npx supabase gen types typescript --project-id <your-project-ref> > src/lib/supabase/types.ts
+   ```
+5. Verify the two **private** Storage buckets (`dispute-evidence`, `verification-documents`) provisioned by `20261205000003_storage_buckets_and_rls.sql` in the Supabase Dashboard.
+
+### 5. Run Local Checks & Dev Server
+
+```bash
+npm run typecheck   # TypeScript strict check (tsc --noEmit)
+npm run lint        # ESLint
+npm run build       # Production Next.js build
+npm run dev         # Start local development server
+```
+
+---
+
+## Governance & Architecture Rules
+
+All contributions must follow [AGENTS.md](AGENTS.md), including:
+
+- Server Components by default; Client Components only for interactive UI.
+- Database queries isolated inside `src/modules/*` (never inside UI components).
+- Zod validation for all external inputs.
+- RLS enabled on all user-related tables; private contact info and dispute evidence gated by default.
+- No public user rankings or trust scores.

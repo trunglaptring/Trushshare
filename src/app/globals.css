@@ -1,0 +1,48 @@
+@import "tailwindcss";
+
+:root {
+  /* Exact 5-color brand palette from color.png:
+     #4B3333 (Espresso) | #F6F3F3 (Warm Ivory) | #A7917C (Warm Taupe) | #470101 (Deep Burgundy) | #222222 (Charcoal) */
+  --brand-espresso: #4b3333;
+  --brand-ivory: #f6f3f3;
+  --brand-taupe: #a7917c;
+  --brand-burgundy: #470101;
+  --brand-charcoal: #222222;
+
+  --bg-canvas: #f6f3f3;
+  --bg-surface: #ffffff;
+  --bg-surface-subtle: #ede6e1;
+  --text-primary: #222222;
+  --text-secondary: #4b3333;
+  --text-muted: #766355;
+  --border-default: #ded4cb;
+  --border-strong: #a7917c;
+  --accent-primary: #470101;
+  --accent-primary-hover: #310000;
+  --accent-soft: #f0e8e3;
+  --accent-border: #c5afa0;
+}
+
+@theme inline {
+  --color-canvas: var(--bg-canvas);
+  --color-surface: var(--bg-surface);
+  --color-surface-subtle: var(--bg-surface-subtle);
+  --color-ink: var(--text-primary);
+  --color-ink-secondary: var(--text-secondary);
+  --color-ink-muted: var(--text-muted);
+  --color-border: var(--border-default);
+  --color-border-strong: var(--border-strong);
+  --color-accent: var(--accent-primary);
+  --color-accent-hover: var(--accent-primary-hover);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-border: var(--accent-border);
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, monospace;
+}
+
+body {
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  text-rendering: optimizeLegibility;
+}
