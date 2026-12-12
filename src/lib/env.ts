@@ -2,7 +2,10 @@ import { z } from "zod";
 
 const publicEnvSchema = z.object({
   NEXT_PUBLIC_APP_URL: z.string().url().default("http://localhost:3000"),
-  NEXT_PUBLIC_SUPABASE_URL: z.string().url(),
+  NEXT_PUBLIC_SUPABASE_URL: z
+    .string()
+    .url()
+    .transform((val) => new URL(val).origin),
   NEXT_PUBLIC_SUPABASE_ANON_KEY: z.string().min(1),
 });
 
@@ -37,7 +40,7 @@ export function isSupabaseConfigured(): boolean {
 
 /**
  * Validates and returns public environment variables required by Supabase clients.
- * Throws an explicit configuration error if credentials are missing or invalid.
+ * Automatically normalizes NEXT_PUBLIC_SUPABASE_URL to its origin (stripping accidental /rest/v1 suffixes).
  */
 export function getPublicEnv(): PublicEnv {
   const parsed = publicEnvSchema.safeParse({
