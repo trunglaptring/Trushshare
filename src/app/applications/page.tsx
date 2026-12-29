@@ -2,7 +2,9 @@
 
 import { TransactionBadge } from "@/components/transaction-badge";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { ApplicationDecisions, RecordActions } from "@/app/_components/record-actions";
+import { MarketplacePage } from "@/app/_components/marketplace-page";
 import { PageContainer } from "@/components/layout/page-container";
 import { useMarketplace } from "@/components/providers/marketplace-provider";
 import { Badge } from "@/components/ui/badge";
@@ -17,22 +19,21 @@ import {
 } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { CheckCircleIcon, ClockIcon, MapPinIcon } from "@/components/ui/icons";
-import { Input, Label } from "@/components/ui/input";
+import { Textarea, Label } from "@/components/ui/input";
 import { SectionHeader } from "@/components/ui/section-header";
 import {
   formatPayRate,
   getApplicationStatusLabel,
 } from "@/lib/data/marketplace-format";
+import type { Feedback } from "@/lib/data/marketplace-types";
 import { cn } from "@/lib/utils";
 
 function FeedbackMiniForm({
   transactionId,
   businessName,
-  onSubmitted,
 }: {
   transactionId: string;
   businessName?: string;
-  onSubmitted: (msg: { ok: boolean; message: string }) => void;
 }) {
   const { submitFeedback } = useMarketplace();
   const [workAsAgreed, setWorkAsAgreed] = useState(true);
@@ -42,6 +43,7 @@ function FeedbackMiniForm({
 
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
+  const [submitted, setSubmitted] = useState("");
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -61,7 +63,7 @@ function FeedbackMiniForm({
         wouldWorkAgain,
         comment: comment.trim(),
       });
-      if (res.ok) onSubmitted(res);
+      if (res.ok) setSubmitted(res.message);
       else setError(res.message);
     } catch {
       setError("Không thể gửi đánh giá. Vui lòng kiểm tra kết nối và thử lại.");
@@ -69,6 +71,8 @@ function FeedbackMiniForm({
       setPending(false);
     }
   }
+
+  if (submitted) return <p role="status" className="text-sm text-accent">{submitted}</p>;
 
   return (
     <form
@@ -87,6 +91,7 @@ function FeedbackMiniForm({
         <label className="flex items-center gap-1.5">
           <input
             type="checkbox"
+            disabled={pending}
             checked={workAsAgreed}
             onChange={(e) => setWorkAsAgreed(e.target.checked)}
             className="h-4 w-4 accent-accent"
@@ -96,6 +101,7 @@ function FeedbackMiniForm({
         <label className="flex items-center gap-1.5">
           <input
             type="checkbox"
+            disabled={pending}
             checked={commClear}
             onChange={(e) => setCommClear(e.target.checked)}
             className="h-4 w-4 accent-accent"
@@ -105,6 +111,7 @@ function FeedbackMiniForm({
         <label className="flex items-center gap-1.5">
           <input
             type="checkbox"
+            disabled={pending}
             checked={wouldWorkAgain}
             onChange={(e) => setWouldWorkAgain(e.target.checked)}
             className="h-4 w-4 accent-accent"
@@ -116,7 +123,8 @@ function FeedbackMiniForm({
         <Label htmlFor={`fb-${transactionId}`} className="text-xs">
           Nhận xét thực tế (không chấm điểm sao)
         </Label>
-        <Input
+        <Textarea
+          readOnly={pending}
           id={`fb-${transactionId}`}
           maxLength={1000}
           value={comment}
@@ -133,10 +141,17 @@ function FeedbackMiniForm({
 }
 
 export default function ApplicationsPage() {
+  return (
+    <MarketplacePage requireAccount>
+      <ApplicationList />
+    </MarketplacePage>
+  );
+}
+
+function ApplicationList() {
   const {
     state,
     withdrawApplication,
-    decideApplication,
     confirmTransactionCompletion,
   } = useMarketplace();
 
@@ -144,9 +159,13 @@ export default function ApplicationsPage() {
     null,
   );
   const activeTab = tabOverride ?? state.account.activeRole;
-  const [notice, setNotice] = useState<{ ok: boolean; message: string } | null>(
-    null,
-  );
+
+  useEffect(() => {
+    // The target may not exist yet when the route first receives its fragment.
+    if (window.location.hash === "#transactions") {
+      document.getElementById("transactions")?.scrollIntoView();
+    }
+  }, []);
 
   const workerApplications = useMemo(
     () =>
@@ -154,31 +173,35 @@ export default function ApplicationsPage() {
     [state.applications, state.account.id],
   );
 
-  const employerApplications = useMemo(() => {
-    const ownedBizIds = new Set(
-      state.businesses
-        .filter((b) => b.ownerId === state.account.id)
-        .map((b) => b.id),
-    );
-    const ownedChannelIds = new Set(
-      state.channels
-        .filter((c) => ownedBizIds.has(c.businessId))
-        .map((c) => c.id),
-    );
-    const ownedJobIds = new Set(
-      state.jobs
-        .filter((j) => ownedChannelIds.has(j.channelId))
-        .map((j) => j.id),
-    );
-
-    return state.applications.filter((app) => ownedJobIds.has(app.jobId));
-  }, [
-    state.applications,
-    state.businesses,
-    state.channels,
-    state.jobs,
-    state.account.id,
-  ]);
+  const businesses = useMemo(
+    () => new Map(state.businesses.map((business) => [business.id, business])),
+    [state.businesses],
+  );
+  const channels = useMemo(
+    () => new Map(state.channels.map((channel) => [channel.id, channel])),
+    [state.channels],
+  );
+  const jobs = useMemo(
+    () => new Map(state.jobs.map((job) => [job.id, job])),
+    [state.jobs],
+  );
+  const employerApplications = useMemo(
+    () => state.applications.filter((app) => {
+      const job = jobs.get(app.jobId);
+      const channel = job && channels.get(job.channelId);
+      return channel && businesses.get(channel.businessId)?.ownerId === state.account.id;
+    }),
+    [state.applications, state.account.id, jobs, channels, businesses],
+  );
+  const feedback = useMemo(() => {
+    const given = new Map<string, Feedback>();
+    const received = new Map<string, Feedback>();
+    for (const item of state.feedbacks) {
+      if (item.authorId === state.account.id) given.set(item.transactionId, item);
+      if (item.recipientId === state.account.id) received.set(item.transactionId, item);
+    }
+    return { given, received };
+  }, [state.feedbacks, state.account.id]);
 
   const userTransactions = useMemo(
     () =>
@@ -191,7 +214,7 @@ export default function ApplicationsPage() {
   );
 
   return (
-    <PageContainer className="py-8 sm:py-10">
+    <PageContainer className="py-8 wrap-anywhere sm:py-10">
       <div className="space-y-8">
         <SectionHeader
           eyebrow="Quản lý ứng tuyển & giao dịch"
@@ -199,14 +222,13 @@ export default function ApplicationsPage() {
           description="Đơn ứng tuyển được chấp nhận sẽ tạo thành giao dịch công việc giữ nguyên điều khoản thù lao & ca làm ban đầu."
           action={
             <div
-              role="tablist"
+              role="group"
               aria-label="Chế độ xem ứng tuyển"
               className="inline-flex rounded-lg border border-border bg-surface-subtle p-1"
             >
               <button
                 type="button"
-                role="tab"
-                aria-selected={activeTab === "worker"}
+                aria-pressed={activeTab === "worker"}
                 onClick={() => setTabOverride("worker")}
                 className={cn(
                   "rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
@@ -219,8 +241,7 @@ export default function ApplicationsPage() {
               </button>
               <button
                 type="button"
-                role="tab"
-                aria-selected={activeTab === "employer"}
+                aria-pressed={activeTab === "employer"}
                 onClick={() => setTabOverride("employer")}
                 className={cn(
                   "rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
@@ -234,19 +255,6 @@ export default function ApplicationsPage() {
             </div>
           }
         />
-
-        {notice ? (
-          <div
-            role="status"
-            className={
-              notice.ok
-                ? "rounded-xl border border-accent-border bg-accent-soft px-4 py-3 text-sm font-medium text-accent"
-                : "rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-800"
-            }
-          >
-            {notice.message}
-          </div>
-        ) : null}
 
         {activeTab === "worker" ? (
           <section className="space-y-4">
@@ -269,12 +277,12 @@ export default function ApplicationsPage() {
             ) : (
               <div className="grid gap-4 md:grid-cols-2">
                 {workerApplications.map((app) => {
-                  const job = state.jobs.find((j) => j.id === app.jobId);
+                  const job = jobs.get(app.jobId);
                   const channel = job
-                    ? state.channels.find((c) => c.id === job.channelId)
+                    ? channels.get(job.channelId)
                     : undefined;
                   const business = channel
-                    ? state.businesses.find((b) => b.id === channel.businessId)
+                    ? businesses.get(channel.businessId)
                     : undefined;
                   const canWithdraw =
                     app.status === "pending" || app.status === "shortlisted";
@@ -293,7 +301,7 @@ export default function ApplicationsPage() {
                               </Link>
                             </CardTitle>
                             <CardDescription className="text-xs">
-                              {business?.brandName} · {channel?.name}
+                              {[business?.brandName, channel?.name].filter(Boolean).join(" · ") || "Tin không còn công khai"}
                             </CardDescription>
                           </div>
                           <Badge
@@ -314,7 +322,12 @@ export default function ApplicationsPage() {
                       </CardHeader>
 
                       <CardContent className="space-y-2 text-xs text-ink-secondary">
-                        {job ? (
+                        {app.agreedPayRateAmount !== null && app.agreedPayUnit ? (
+                          <p className="font-semibold text-accent tabular-nums">
+                            {formatPayRate(app.agreedPayRateAmount, app.agreedPayUnit)} ·{" "}
+                            {app.agreedScheduleSummary}
+                          </p>
+                        ) : job ? (
                           <p className="font-semibold text-accent tabular-nums">
                             {formatPayRate(job.payRateAmount, job.payUnit)} ·{" "}
                             {job.scheduleSummary}
@@ -329,22 +342,18 @@ export default function ApplicationsPage() {
                         </p>
                       </CardContent>
 
-                      <CardFooter>
+                      <CardFooter className="flex-wrap">
                         <span className="text-xs text-ink-muted">
                           Gửi ngày{" "}
                           {new Date(app.createdAt).toLocaleDateString("vi-VN")}
                         </span>
-                        {canWithdraw ? (
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            onClick={async () =>
-                              setNotice(await withdrawApplication(app.id))
-                            }
-                          >
-                            Rút đơn
-                          </Button>
-                        ) : null}
+                        <RecordActions
+                          actions={canWithdraw ? [{
+                            label: "Rút đơn",
+                            variant: "secondary",
+                            run: () => withdrawApplication(app.id),
+                          }] : []}
+                        />
                       </CardFooter>
                     </Card>
                   );
@@ -373,12 +382,10 @@ export default function ApplicationsPage() {
             ) : (
               <div className="grid gap-4 md:grid-cols-2">
                 {employerApplications.map((app) => {
-                  const job = state.jobs.find((j) => j.id === app.jobId);
+                  const job = jobs.get(app.jobId);
                   const channel = job
-                    ? state.channels.find((c) => c.id === job.channelId)
+                    ? channels.get(job.channelId)
                     : undefined;
-                  const canDecide =
-                    app.status === "pending" || app.status === "shortlisted";
 
                   return (
                     <Card key={app.id}>
@@ -435,47 +442,7 @@ export default function ApplicationsPage() {
                         >
                           Xem hồ sơ ứng viên
                         </Link>
-                        {canDecide ? (
-                          <div className="flex flex-wrap gap-1.5">
-                            {app.status === "pending" ? (
-                              <Button
-                                size="sm"
-                                variant="secondary"
-                                onClick={async () =>
-                                  setNotice(
-                                    await decideApplication(
-                                      app.id,
-                                      "shortlisted",
-                                    ),
-                                  )
-                                }
-                              >
-                                Vòng phỏng vấn
-                              </Button>
-                            ) : null}
-                            <Button
-                              size="sm"
-                              onClick={async () =>
-                                setNotice(
-                                  await decideApplication(app.id, "accepted"),
-                                )
-                              }
-                            >
-                              Chấp nhận
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="danger"
-                              onClick={async () =>
-                                setNotice(
-                                  await decideApplication(app.id, "rejected"),
-                                )
-                              }
-                            >
-                              Từ chối
-                            </Button>
-                          </div>
-                        ) : null}
+                        <ApplicationDecisions application={app} />
                       </CardFooter>
                     </Card>
                   );
@@ -510,14 +477,8 @@ export default function ApplicationsPage() {
                 const userAlreadyConfirmed = isWorker
                   ? Boolean(tx.workerCompletedConfirmedAt)
                   : Boolean(tx.employerCompletedConfirmedAt);
-                const received = state.feedbacks.find(
-                  (fb) => fb.transactionId === tx.id && fb.recipientId === state.account.id,
-                );
-                const userFeedback = state.feedbacks.find(
-                  (fb) =>
-                    fb.transactionId === tx.id &&
-                    fb.authorId === state.account.id,
-                );
+                const received = feedback.received.get(tx.id);
+                const userFeedback = feedback.given.get(tx.id);
 
                 return (
                   <Card key={tx.id}>
@@ -619,31 +580,24 @@ export default function ApplicationsPage() {
                           <FeedbackMiniForm
                             transactionId={tx.id}
                             businessName={isWorker ? tx.employerBrandName : undefined}
-                            onSubmitted={setNotice}
                           />
                         )
                       ) : null}
                     </CardContent>
 
                     {tx.status === "active" ? (
-                      <CardFooter>
+                      <CardFooter className="flex-wrap">
                         <span className="text-xs text-ink-muted">
                           {userAlreadyConfirmed
                             ? "Bạn đã xác nhận. Đang chờ bên còn lại xác nhận."
                             : "Xác nhận sau khi ca/đợt làm việc hoàn tất."}
                         </span>
-                        {!userAlreadyConfirmed ? (
-                          <Button
-                            size="sm"
-                            onClick={async () =>
-                              setNotice(
-                                await confirmTransactionCompletion(tx.id),
-                              )
-                            }
-                          >
-                            Xác nhận hoàn thành
-                          </Button>
-                        ) : null}
+                        <RecordActions
+                          actions={userAlreadyConfirmed ? [] : [{
+                            label: "Xác nhận hoàn thành",
+                            run: () => confirmTransactionCompletion(tx.id),
+                          }]}
+                        />
                       </CardFooter>
                     ) : null}
                   </Card>

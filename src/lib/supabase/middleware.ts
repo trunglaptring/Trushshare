@@ -2,6 +2,7 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { getPublicEnv, isSupabaseConfigured } from "@/lib/env";
 import type { Database } from "@/lib/supabase/types";
+import { sanitizeRedirectPath } from "@/modules/auth/redirect";
 import { REMEMBER_ME_COOKIE } from "@/modules/auth/profile-sync";
 
 const PROTECTED_ROUTE_PREFIXES = [
@@ -21,6 +22,10 @@ function copyCookies(source: NextResponse, target: NextResponse): NextResponse {
   source.cookies.getAll().forEach((cookie) => {
     target.cookies.set(cookie);
   });
+  for (const name of ["Cache-Control", "Expires", "Pragma"]) {
+    const value = source.headers.get(name);
+    if (value) target.headers.set(name, value);
+  }
   return target;
 }
 
@@ -51,7 +56,7 @@ export async function updateSession(request: NextRequest) {
         getAll() {
           return request.cookies.getAll();
         },
-        setAll(cookiesToSet) {
+        setAll(cookiesToSet, headers) {
           cookiesToSet.forEach(({ name, value }) => {
             request.cookies.set(name, value);
           });
@@ -60,6 +65,10 @@ export async function updateSession(request: NextRequest) {
             request,
           });
 
+          // Preserve Supabase SSR's no-store headers whenever it rotates tokens.
+          for (const [name, value] of Object.entries(headers)) {
+            supabaseResponse.headers.set(name, value);
+          }
           cookiesToSet.forEach(({ name, value, options }) => {
             if (isSessionOnly && value) {
               const sessionOptions = { ...options };
@@ -75,15 +84,25 @@ export async function updateSession(request: NextRequest) {
     },
   );
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
   const { pathname, search } = request.nextUrl;
-
   const isProtectedRoute = PROTECTED_ROUTE_PREFIXES.some((prefix) =>
     matchesRoutePrefix(pathname, prefix),
   );
+  const isGuestAuthRoute = GUEST_AUTH_ROUTES.some((route) =>
+    matchesRoutePrefix(pathname, route),
+  );
+  const isNavigation = request.method === "GET" || request.method === "HEAD";
+  if (!isNavigation || (!isProtectedRoute && !isGuestAuthRoute)) {
+    // Never redirect a Server Action POST in the middle of changing sessions.
+    // Refresh cookies only. No authorization uses the result of getSession():
+    // every personal read or mutation verifies getUser() independently.
+    await supabase.auth.getSession();
+    return supabaseResponse;
+  }
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
   if (isProtectedRoute && !user) {
     const loginUrl = request.nextUrl.clone();
     loginUrl.pathname = "/login";
@@ -91,15 +110,8 @@ export async function updateSession(request: NextRequest) {
     return copyCookies(supabaseResponse, NextResponse.redirect(loginUrl));
   }
 
-  const isGuestAuthRoute = GUEST_AUTH_ROUTES.some((route) =>
-    matchesRoutePrefix(pathname, route),
-  );
   if (isGuestAuthRoute && user) {
-    const nextParam = request.nextUrl.searchParams.get("next");
-    const safeNext =
-      nextParam && nextParam.startsWith("/") && !nextParam.startsWith("//")
-        ? nextParam
-        : "/";
+    const safeNext = sanitizeRedirectPath(request.nextUrl.searchParams.get("next"));
     const redirectUrl = new URL(safeNext, request.url);
     return copyCookies(supabaseResponse, NextResponse.redirect(redirectUrl));
   }

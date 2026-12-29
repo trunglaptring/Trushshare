@@ -8,6 +8,7 @@ import { getPublicEnv, isSupabaseConfigured } from "@/lib/env";
 import type { ParticipantRole } from "@/lib/supabase/enums";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import type { Database } from "@/lib/supabase/types";
+import { sanitizeRedirectPath } from "@/modules/auth/redirect";
 import { mapSupabaseAuthError } from "@/modules/auth/errors";
 import {
   ACTIVE_ROLE_COOKIE,
@@ -56,6 +57,7 @@ const registerInputSchema = z
       .regex(/[0-9]/, "Mật khẩu cần chứa ít nhất một chữ số."),
     confirmPassword: z.string().min(1, "Vui lòng nhập lại mật khẩu."),
     initialRole: z.enum(["worker", "employer"]),
+    next: z.string().optional(),
     acceptTerms: z.boolean().refine((val) => val === true, {
       message: "Bạn cần đồng ý với điều khoản sử dụng trước khi đăng ký.",
     }),
@@ -87,16 +89,6 @@ const resetPasswordInputSchema = z
     path: ["confirmPassword"],
     message: "Mật khẩu nhập lại không khớp.",
   });
-
-function sanitizeRedirectPath(nextPath?: string, defaultPath = "/"): string {
-  if (!nextPath) {
-    return defaultPath;
-  }
-  if (nextPath.startsWith("/") && !nextPath.startsWith("//")) {
-    return nextPath;
-  }
-  return defaultPath;
-}
 
 async function resolveAppOrigin(): Promise<string> {
   const headerStore = await headers();
@@ -244,7 +236,10 @@ export async function signUpAction(
   const origin = await resolveAppOrigin();
   const supabase = await createSupabaseServerClient();
 
-  const callbackNext = initialRole === "employer" ? "/business" : "/";
+  const callbackNext = sanitizeRedirectPath(
+    parsed.data.next,
+    initialRole === "employer" ? "/business" : "/",
+  );
   const { data, error } = await supabase.auth.signUp({
     email,
     password,
@@ -407,9 +402,6 @@ export async function signOutAction(): Promise<AuthActionResult> {
   const supabase = await createSupabaseServerClient();
   const { error } = await supabase.auth.signOut();
 
-  const cookieStore = await cookies();
-  cookieStore.delete(REMEMBER_ME_COOKIE);
-
   if (error) {
     return {
       ok: false,
@@ -417,6 +409,9 @@ export async function signOutAction(): Promise<AuthActionResult> {
     };
   }
 
+  const cookieStore = await cookies();
+  cookieStore.delete(REMEMBER_ME_COOKIE);
+  cookieStore.delete(ACTIVE_ROLE_COOKIE);
   revalidatePath("/", "layout");
   return {
     ok: true,
@@ -428,8 +423,10 @@ export async function signOutAction(): Promise<AuthActionResult> {
 export async function setActiveRoleCookieAction(
   role: ParticipantRole,
 ): Promise<void> {
+  const parsed = z.enum(["worker", "employer"]).safeParse(role);
+  if (!parsed.success) return;
   const cookieStore = await cookies();
-  cookieStore.set(ACTIVE_ROLE_COOKIE, role, {
+  cookieStore.set(ACTIVE_ROLE_COOKIE, parsed.data, {
     path: "/",
     sameSite: "lax",
     maxAge: 60 * 60 * 24 * 30,

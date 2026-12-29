@@ -2,10 +2,10 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
+import { ActionNotice } from "@/app/_components/action-notice";
+import { useSessionAction } from "@/app/_components/use-session-action";
 import { PageContainer } from "@/components/layout/page-container";
 import { Button } from "@/components/ui/button";
 import {
@@ -16,7 +16,6 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { CheckCircleIcon } from "@/components/ui/icons";
 import { FieldError, Label } from "@/components/ui/input";
 import { PasswordInput } from "@/components/ui/password-input";
 import { updatePasswordAction } from "@/modules/auth/session-actions";
@@ -39,30 +38,21 @@ const resetSchema = z
 type ResetFormValues = z.infer<typeof resetSchema>;
 
 export default function ResetPasswordPage() {
-  const router = useRouter();
-  const [notice, setNotice] = useState<{ ok: boolean; message: string } | null>(
-    null,
-  );
+  const { run, pending, unavailable, notice } = useSessionAction();
 
   const {
     register,
     handleSubmit,
-    formState: { errors, isSubmitting },
+    formState: { errors, isSubmitting: validating },
   } = useForm<ResetFormValues>({
     resolver: zodResolver(resetSchema),
     defaultValues: { password: "", confirmPassword: "" },
   });
 
-  async function onSubmit(values: ResetFormValues) {
-    setNotice(null);
-    const res = await updatePasswordAction(values);
-    setNotice({ ok: res.ok, message: res.message });
-    if (res.ok) {
-      setTimeout(() => {
-        router.push("/");
-        router.refresh();
-      }, 1400);
-    }
+  const isSubmitting = validating || pending;
+
+  function onSubmit(values: ResetFormValues) {
+    return run(() => updatePasswordAction(values));
   }
 
   return (
@@ -80,21 +70,7 @@ export default function ResetPasswordPage() {
           </CardHeader>
 
           <CardContent className="space-y-4">
-            {notice ? (
-              <div
-                role={notice.ok ? "status" : "alert"}
-                className={
-                  notice.ok
-                    ? "flex items-start gap-2 rounded-lg border border-accent-border bg-accent-soft px-3.5 py-3 text-xs font-medium text-accent"
-                    : "rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-800"
-                }
-              >
-                {notice.ok ? (
-                  <CheckCircleIcon className="mt-0.5 h-4 w-4 shrink-0" />
-                ) : null}
-                <span>{notice.message}</span>
-              </div>
-            ) : null}
+            <ActionNotice result={notice} />
 
             <form
               onSubmit={handleSubmit(onSubmit)}
@@ -129,7 +105,7 @@ export default function ResetPasswordPage() {
                 <FieldError message={errors.confirmPassword?.message} />
               </div>
 
-              <Button type="submit" className="w-full" disabled={isSubmitting}>
+              <Button type="submit" className="w-full" disabled={isSubmitting || unavailable}>
                 {isSubmitting ? "Đang cập nhật..." : "Cập nhật mật khẩu"}
               </Button>
             </form>

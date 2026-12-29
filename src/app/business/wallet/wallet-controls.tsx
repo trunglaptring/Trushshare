@@ -12,6 +12,40 @@ import type { readWallet } from "@/modules/wallet/read";
 type Wallet = NonNullable<Awaited<ReturnType<typeof readWallet>>>;
 type Kind = keyof typeof offers;
 
+export function WalletRefresh({ waiting = false, disabled = false }: {
+  waiting?: boolean;
+  disabled?: boolean;
+}) {
+  const router = useRouter();
+  const [refreshing, startRefresh] = useTransition();
+
+  useEffect(() => {
+    if (!waiting || disabled || refreshing) return;
+    let timer: ReturnType<typeof setTimeout>;
+    function refreshWhenVisible() {
+      clearTimeout(timer);
+      if (!document.hidden) startRefresh(() => router.refresh());
+    }
+    if (!document.hidden) timer = setTimeout(refreshWhenVisible, 8000);
+    document.addEventListener("visibilitychange", refreshWhenVisible);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", refreshWhenVisible);
+    };
+  }, [waiting, disabled, refreshing, router]);
+
+  return (
+    <Button
+      variant="secondary"
+      size="sm"
+      disabled={disabled || refreshing}
+      onClick={() => startRefresh(() => router.refresh())}
+    >
+      {refreshing ? "Đang cập nhật…" : "Cập nhật số dư"}
+    </Button>
+  );
+}
+
 export function WalletControls({ jobs, selected, balance, enabled, paid }: {
   jobs: Wallet["jobs"]; selected?: string; balance: number; enabled: boolean; paid: (string|null)[];
 }) {
@@ -22,18 +56,14 @@ export function WalletControls({ jobs, selected, balance, enabled, paid }: {
   const [order, setOrder] = useState<Awaited<ReturnType<typeof deposit>>>(null);
   const [choice, setChoice] = useState<{kind: Kind; request: string}>();
   const [message, setMessage] = useState("");
-  const [busy, start] = useTransition();
-  const waiting = order && !paid.includes(order.code);
-  useEffect(() => {
-    if (!waiting) return;
-    const timer = setInterval(() => {
-      if (!document.hidden) router.refresh();
-    }, 8000);
-    return () => clearInterval(timer);
-  }, [waiting, router]);
+  const [buying, start] = useTransition();
+  const [creating, startDeposit] = useTransition();
+  const [depositError, setDepositError] = useState("");
+  const busy = buying || creating;
+  const waiting = Boolean(enabled && order && !paid.includes(order.code));
 
   function buy() {
-    if (!job || !choice) return;
+    if (!job || !choice || busy) return;
     start(async () => {
       try {
         const result = await purchase({ ...choice, job: job.id, price: offers[choice.kind].price });
@@ -45,7 +75,8 @@ export function WalletControls({ jobs, selected, balance, enabled, paid }: {
         };
         setMessage(messages[result] ?? "Không thể xác nhận. Hãy kiểm tra lịch sử giao dịch.");
         setChoice(undefined);
-        router.refresh();
+        // A successful purchase already revalidates this route on the server.
+        if (result !== "ok") router.refresh();
       } catch {
         setMessage("Mất kết nối. Kiểm tra lịch sử trước khi thử lại.");
       }
@@ -54,14 +85,14 @@ export function WalletControls({ jobs, selected, balance, enabled, paid }: {
 
   return (
     <div className="grid gap-5 lg:grid-cols-[2fr_3fr]">
-      <section className="space-y-4 rounded-xl border border-accent-border bg-accent-soft p-5">
+      <section className="min-w-0 space-y-4 rounded-xl border border-accent-border bg-accent-soft p-5">
         <h2>Số dư khả dụng</h2>
         <p className="text-3xl font-semibold text-accent">{vnd(balance)}</p>
-        <Button variant="secondary" size="sm" onClick={() => router.refresh()}>Cập nhật số dư</Button>
+        <WalletRefresh waiting={waiting} disabled={busy} />
         <h3 className="font-semibold">Nạp tiền qua SePay</h3>
         {!enabled ? <p className="text-sm">Tạm ngừng nạp tiền do chưa kết nối ngân hàng.</p> :
           waiting && order ? (
-            <div className="space-y-2 break-words text-sm">
+            <div className="space-y-2 wrap-anywhere text-sm">
               <Image unoptimized width={240} height={240} src={order.url} alt="QR chuyển khoản SePay" />
               <p>{order.bank} · {order.account}</p>
               <p>Chuyển đúng {vnd(order.amount)} với nội dung <strong>{order.code}</strong></p>
@@ -71,21 +102,24 @@ export function WalletControls({ jobs, selected, balance, enabled, paid }: {
           ) : (
             <form className="space-y-3" onSubmit={e => {
               e.preventDefault();
-              start(async () => {
+              if (busy) return;
+              setDepositError("");
+              startDeposit(async () => {
                 const next = await deposit(Number(amount)).catch(() => null);
                 setOrder(next);
-                setMessage(next ? "" : "Không tạo được mã nạp tiền. Vui lòng thử lại.");
+                setDepositError(next ? "" : "Không tạo được mã nạp tiền. Vui lòng thử lại.");
               });
             }}>
               {order && <p role="status">Đã nhận {vnd(order.amount)}.</p>}
               <label htmlFor="amount" className="text-sm">Số tiền từ 10.000 đến 10.000.000 đ</label>
               <Input id="amount" type="number" required min={10000} max={10000000}
-                value={amount} onChange={e => setAmount(e.target.value)} />
-              <Button disabled={busy} type="submit">Tạo mã QR</Button>
+                disabled={busy} value={amount} onChange={e => setAmount(e.target.value)} />
+              {depositError && <p role="alert" className="text-sm text-red-700">{depositError}</p>}
+              <Button disabled={busy} type="submit">{creating ? "Đang tạo mã…" : "Tạo mã QR"}</Button>
             </form>
           )}
       </section>
-      <section className="space-y-4 rounded-xl border border-border bg-surface p-5">
+      <section className="min-w-0 space-y-4 rounded-xl border border-border bg-surface p-5">
         <h2 className="font-semibold">Quảng bá tin tuyển dụng</h2>
         {jobs.length ? (
           <select aria-label="Tin cần quảng bá" className="w-full rounded-lg border border-border p-2"
@@ -105,9 +139,9 @@ export function WalletControls({ jobs, selected, balance, enabled, paid }: {
               <p>{offer.detail}</p>
               {active ? <p>Đang chạy đến {new Date(active.expires).toLocaleString("vi-VN",{timeZone:"Asia/Ho_Chi_Minh"})} (giờ Việt Nam)</p>
                 : choice?.kind === kind && job ? (
-                  <div className="space-y-2">
+                  <div className="space-y-2 wrap-anywhere">
                     <p>Trừ {vnd(offer.price)} cho “{job.title}”. Thời hạn tính từ lúc mua, kể cả khi tạm dừng tin.</p>
-                    <Button size="sm" disabled={busy || balance < offer.price} onClick={buy}>Xác nhận mua</Button>
+                    <Button size="sm" disabled={busy || balance < offer.price} onClick={buy}>{buying ? "Đang xác nhận…" : "Xác nhận mua"}</Button>
                     <Button size="sm" variant="ghost" disabled={busy} onClick={() => setChoice(undefined)}>Hủy</Button>
                   </div>
                 ) : <Button size="sm" variant="secondary" disabled={busy || !job || balance < offer.price}

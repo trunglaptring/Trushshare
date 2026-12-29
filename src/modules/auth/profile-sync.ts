@@ -26,6 +26,10 @@ function deriveFullName(user: User, explicitFullName?: string): string {
   return "Thành viên F&B";
 }
 
+export const PROFILE_FIELDS = "id, full_name, display_name";
+export const WORKER_FIELDS =
+  "user_id, headline, bio, is_student, location_summary, availability_summary, skills";
+
 /**
  * Safely ensures `public.profiles` and `public.worker_profiles` exist for an
  * authenticated user without creating duplicate records if a row or DB trigger
@@ -37,36 +41,36 @@ export async function ensureAuthenticatedProfile(
   supabase: SupabaseClient<Database>,
   user: User,
   explicitFullName?: string,
-): Promise<void> {
-  const fullName = deriveFullName(user, explicitFullName);
+) {
+  const readProfile = () =>
+    supabase.from("profiles").select(PROFILE_FIELDS).eq("id", user.id).maybeSingle();
+  const readWorker = () =>
+    supabase.from("worker_profiles").select(WORKER_FIELDS).eq("user_id", user.id).maybeSingle();
+  const [profileResult, workerResult] = await Promise.all([readProfile(), readWorker()]);
+  if (profileResult.error || workerResult.error) return null;
 
-  const { data: existingProfile } = await supabase
-    .from("profiles")
-    .select("id")
-    .eq("id", user.id)
-    .maybeSingle();
-
-  if (!existingProfile) {
-    await supabase.from("profiles").insert({
+  let profile = profileResult.data;
+  let worker = workerResult.data;
+  // Follow foreign key order. If another sign-in won the race, use its row
+  // without overwriting any existing profile fields.
+  if (!profile) {
+    const fullName = deriveFullName(user, explicitFullName);
+    const result = await supabase.from("profiles").insert({
       id: user.id,
       full_name: fullName,
       display_name: fullName.slice(0, 80),
-    });
+    }).select(PROFILE_FIELDS).single();
+    profile = result.error?.code === "23505" ? (await readProfile()).data : result.data;
+    if (!profile) return null;
   }
 
-  // Every user can participate as both worker and business owner at any time;
-  // initializing worker_profiles prevents FK failures when applying for jobs
-  // without restricting business creation or role switching.
-  const { data: existingWorker } = await supabase
-    .from("worker_profiles")
-    .select("user_id")
-    .eq("user_id", user.id)
-    .maybeSingle();
-
-  if (!existingWorker) {
-    await supabase.from("worker_profiles").insert({
+  if (!worker) {
+    const result = await supabase.from("worker_profiles").insert({
       user_id: user.id,
       verification_status: "pending",
-    });
+    }).select(WORKER_FIELDS).single();
+    worker = result.error?.code === "23505" ? (await readWorker()).data : result.data;
+    if (!worker) return null;
   }
+  return { profile, worker };
 }

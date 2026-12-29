@@ -1,16 +1,16 @@
 "use server";
 
 import { cookies } from "next/headers";
-import type {
-  MarketplaceState,
-} from "@/lib/data/marketplace-types";
+import { isAuthSessionMissingError } from "@supabase/supabase-js";
+import type { MarketplaceState } from "@/lib/data/marketplace-types";
 import { isSupabaseConfigured } from "@/lib/env";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import type { ParticipantRole } from "@/lib/supabase/enums";
-import { getAuthenticatedUser } from "@/modules/auth";
 import {
   ACTIVE_ROLE_COOKIE,
   ensureAuthenticatedProfile,
+  PROFILE_FIELDS,
+  WORKER_FIELDS,
 } from "@/modules/auth/profile-sync";
 
 export async function loadMarketplaceStateAction(): Promise<{
@@ -22,10 +22,9 @@ export async function loadMarketplaceStateAction(): Promise<{
   }
 
   const supabase = await createSupabaseServerClient();
-  const user = await getAuthenticatedUser();
-
-  if (user) {
-    await ensureAuthenticatedProfile(supabase, user);
+  const { data: { user }, error: authError } = await supabase.auth.getUser();
+  if (authError && !isAuthSessionMissingError(authError)) {
+    return { configured: true, state: null };
   }
 
   const cookieStore = await cookies();
@@ -37,6 +36,45 @@ export async function loadMarketplaceStateAction(): Promise<{
       ? cookieRole
       : metaRole;
 
+  // All reads use the same verified request session. Do not issue personal
+  // queries for guests or build a partial snapshot after a failed refresh.
+  const results = await Promise.all([
+    supabase.from("public_businesses").select("id, brand_name, business_type, short_description"),
+    supabase.from("channels").select("id, business_id, name, store_address, district, city, description, is_active"),
+    supabase.from("jobs").select(`
+      id, channel_id, title, role_type, description, requirements, employment_type,
+      pay_rate_amount, pay_unit, schedule_summary, work_location, slots_available,
+      status, published_at, created_at
+    `).order("published_at", { ascending: false }),
+    supabase.from("profiles").select(PROFILE_FIELDS),
+    supabase.from("worker_profiles").select(WORKER_FIELDS),
+    supabase.from("worker_experiences").select("id, worker_id, role_title, store_name, period, summary"),
+    user ? supabase.from("businesses")
+      .select("id, owner_id, brand_name, business_type, short_description")
+      .eq("owner_id", user.id) : null,
+    user ? supabase.from("user_private_contacts")
+      .select("phone, contact_email").eq("user_id", user.id).maybeSingle() : null,
+    user ? supabase.from("applications").select(`
+      id, job_id, worker_id, cover_note, availability_note, status,
+      agreed_pay_rate_amount, agreed_pay_rate_currency, agreed_pay_unit,
+      agreed_schedule_summary, created_at, decided_at
+    `).order("created_at", { ascending: false }) : null,
+    user ? supabase.from("work_transactions").select(`
+      id, application_id, job_id, channel_id, business_id, worker_id, employer_id,
+      agreed_job_title, agreed_pay_rate_amount, agreed_pay_unit, agreed_schedule_summary,
+      agreed_work_location, status, started_at, worker_completed_confirmed_at,
+      employer_completed_confirmed_at, completed_at
+    `).order("started_at", { ascending: false }) : null,
+    user ? supabase.from("feedbacks").select(`
+      id, transaction_id, author_id, recipient_id, author_role,
+      work_completed_as_agreed, communication_clear, would_work_again, comment, created_at
+    `).or(`author_id.eq.${user.id},recipient_id.eq.${user.id}`)
+      .order("created_at", { ascending: false }) : null,
+  ]);
+  if (results.some((result) => result?.error)) {
+    return { configured: true, state: null };
+  }
+
   const [
     { data: publicBusinesses },
     { data: channels },
@@ -44,112 +82,33 @@ export async function loadMarketplaceStateAction(): Promise<{
     { data: profiles },
     { data: workerProfiles },
     { data: experiences },
-  ] = await Promise.all([
-    supabase.from("public_businesses").select("*"),
-    supabase.from("channels").select("*"),
-    supabase.from("jobs").select("*").order("published_at", { ascending: false }),
-    supabase.from("profiles").select("*"),
-    supabase.from("worker_profiles").select("*"),
-    supabase.from("worker_experiences").select("*"),
-  ]);
+    own,
+    contact,
+    apps,
+    txs,
+    reviews,
+  ] = results;
+  const ownedBusinesses = own?.data ?? [];
+  const privateContact = contact?.data;
+  const applications = apps?.data ?? [];
+  const transactions = txs?.data ?? [];
+  const feedbacks = reviews?.data ?? [];
 
   const profileMap = new Map((profiles ?? []).map((p) => [p.id, p]));
-  const expByWorker = new Map<string, typeof experiences>();
+  const workerById = new Map((workerProfiles ?? []).map((wp) => [wp.user_id, wp]));
+  // A new user or a row outside PostgREST's result limit needs a targeted lookup.
+  if (user && (!profileMap.has(user.id) || !workerById.has(user.id))) {
+    const ownProfile = await ensureAuthenticatedProfile(supabase, user);
+    if (!ownProfile) return { configured: true, state: null };
+    profileMap.set(user.id, ownProfile.profile);
+    workerById.set(user.id, ownProfile.worker);
+  }
+
+  const expByWorker = new Map<string, NonNullable<typeof experiences>>();
   for (const exp of experiences ?? []) {
     const list = expByWorker.get(exp.worker_id) ?? [];
     list.push(exp);
     expByWorker.set(exp.worker_id, list);
-  }
-
-  let ownedBusinesses: Array<{
-    id: string;
-    owner_id: string;
-    brand_name: string;
-    business_type: string;
-    short_description: string | null;
-  }> = [];
-  let privateContact: { phone: string | null; contact_email: string | null } | null =
-    null;
-  let applications: Array<{
-    id: string;
-    job_id: string;
-    worker_id: string;
-    cover_note: string | null;
-    availability_note: string | null;
-    status: "pending" | "shortlisted" | "accepted" | "rejected" | "withdrawn";
-    agreed_pay_rate_amount: number | null;
-    agreed_pay_rate_currency: string | null;
-    agreed_pay_unit: "hourly" | "shift" | "daily" | "monthly" | null;
-    agreed_schedule_summary: string | null;
-    created_at: string;
-    decided_at: string | null;
-  }> = [];
-  let transactions: Array<{
-    id: string;
-    application_id: string;
-    job_id: string;
-    channel_id: string;
-    business_id: string;
-    worker_id: string;
-    employer_id: string;
-    agreed_job_title: string;
-    agreed_pay_rate_amount: number;
-    agreed_pay_unit: "hourly" | "shift" | "daily" | "monthly";
-    agreed_schedule_summary: string;
-    agreed_work_location: string;
-    status: "active" | "completed" | "cancelled" | "disputed";
-    started_at: string;
-    worker_completed_confirmed_at: string | null;
-    employer_completed_confirmed_at: string | null;
-    completed_at: string | null;
-  }> = [];
-  let feedbacks: Array<{
-    id: string;
-    transaction_id: string;
-    author_id: string;
-    recipient_id: string;
-    author_role: "worker" | "employer";
-    work_completed_as_agreed: boolean;
-    communication_clear: boolean;
-    would_work_again: boolean;
-    comment: string;
-    created_at: string;
-  }> = [];
-
-  if (user) {
-    const [
-      { data: myBusinesses },
-      { data: myContact },
-      { data: myApps },
-      { data: myTxs },
-      { data: myFeedbacks },
-    ] = await Promise.all([
-      supabase
-        .from("businesses")
-        .select(
-          "id, owner_id, brand_name, business_type, short_description",
-        )
-        .eq("owner_id", user.id),
-      supabase
-        .from("user_private_contacts")
-        .select("phone, contact_email")
-        .eq("user_id", user.id)
-        .maybeSingle(),
-      supabase.from("applications").select("*").order("created_at", { ascending: false }),
-      supabase
-        .from("work_transactions")
-        .select("*")
-        .order("started_at", { ascending: false }),
-      supabase.from("feedbacks").select("*")
-        .or(`author_id.eq.${user.id},recipient_id.eq.${user.id}`)
-        .order("created_at", { ascending: false }),
-    ]);
-
-    ownedBusinesses = myBusinesses ?? [];
-    privateContact = myContact ?? null;
-    applications = myApps ?? [];
-    transactions = myTxs ?? [];
-    feedbacks = myFeedbacks ?? [];
   }
 
   const businessById = new Map<
@@ -191,7 +150,7 @@ export async function loadMarketplaceStateAction(): Promise<{
       privatePhone: privateContact?.phone ?? "",
       privateEmail: privateContact?.contact_email ?? user?.email ?? "",
     },
-    workerProfiles: (workerProfiles ?? []).map((wp) => {
+    workerProfiles: Array.from(workerById.values(), (wp) => {
       const p = profileMap.get(wp.user_id);
       const exps = expByWorker.get(wp.user_id) ?? [];
       return {
@@ -243,7 +202,7 @@ export async function loadMarketplaceStateAction(): Promise<{
     })),
     applications: applications.map((a) => {
       const p = profileMap.get(a.worker_id);
-      const wp = (workerProfiles ?? []).find((w) => w.user_id === a.worker_id);
+      const wp = workerById.get(a.worker_id);
       return {
         id: a.id,
         jobId: a.job_id,

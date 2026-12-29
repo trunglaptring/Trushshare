@@ -3,10 +3,12 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import Image from "next/image";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
+import { ActionNotice } from "@/app/_components/action-notice";
+import { useSessionAction } from "@/app/_components/use-session-action";
 import { PageContainer } from "@/components/layout/page-container";
 import { Button } from "@/components/ui/button";
 import {
@@ -20,8 +22,7 @@ import {
 import { ShieldCheckIcon } from "@/components/ui/icons";
 import { FieldError, Input, Label } from "@/components/ui/input";
 import { PasswordInput } from "@/components/ui/password-input";
-import { supabaseMarketplaceRepository } from "@/lib/data/supabase-marketplace-repository";
-import { isSupabaseConfigured } from "@/lib/env";
+import { sanitizeRedirectPath } from "@/modules/auth/redirect";
 import { signInAction } from "@/modules/auth/session-actions";
 
 const loginSchema = z.object({
@@ -47,27 +48,23 @@ function getCallbackNotice(errorCode: string | null): string | null {
     return "Liên kết xác thực email đã hết hạn hoặc không còn hiệu lực. Vui lòng đăng nhập hoặc yêu cầu liên kết mới.";
   }
   if (errorCode === "unconfigured") {
-    return "Chưa cấu hình kết nối Supabase trong tệp .env.local.";
+    return "Dịch vụ tài khoản chưa sẵn sàng. Vui lòng quay lại sau.";
   }
   return "Không thể hoàn tất xác thực tự động. Vui lòng đăng nhập lại.";
 }
 
 function LoginFormCard() {
-  const router = useRouter();
   const searchParams = useSearchParams();
-  const nextPath = searchParams.get("next") ?? undefined;
+  const nextPath = sanitizeRedirectPath(searchParams.get("next"), "") || undefined;
   const callbackError = getCallbackNotice(searchParams.get("error"));
   const resetSuccess = searchParams.get("reset") === "success";
 
-  const [notice, setNotice] = useState<{ ok: boolean; message: string } | null>(
-    null,
-  );
-  const configured = isSupabaseConfigured();
+  const { run, pending, unavailable, notice } = useSessionAction();
 
   const {
     register,
     handleSubmit,
-    formState: { errors, isSubmitting },
+    formState: { errors, isSubmitting: validating },
   } = useForm<LoginFormValues>({
     resolver: zodResolver(loginSchema),
     defaultValues: {
@@ -77,23 +74,10 @@ function LoginFormCard() {
     },
   });
 
-  async function onSubmit(values: LoginFormValues) {
-    setNotice(null);
-    const res = await signInAction({
-      email: values.email,
-      password: values.password,
-      rememberMe: values.rememberMe,
-      next: nextPath,
-    });
+  const isSubmitting = validating || pending;
 
-    if (!res.ok) {
-      setNotice({ ok: false, message: res.message });
-      return;
-    }
-
-    await supabaseMarketplaceRepository.refresh();
-    router.push(res.redirectTo ?? "/");
-    router.refresh();
+  function onSubmit(values: LoginFormValues) {
+    return run(() => signInAction({ ...values, next: nextPath }));
   }
 
   const registerHref = nextPath
@@ -118,23 +102,12 @@ function LoginFormCard() {
         </div>
         <CardTitle className="text-xl sm:text-2xl">Đăng nhập</CardTitle>
         <CardDescription>
-          Sử dụng email đã đăng ký để ứng tuyển ca làm hoặc quản lý kênh tuyển
-          dụng cửa hàng.
+          Đăng nhập để ứng tuyển ca làm hoặc quản lý tuyển dụng cho quán.
         </CardDescription>
       </CardHeader>
 
       <CardContent className="space-y-4">
-        {!configured ? (
-          <div
-            role="alert"
-            className="rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs leading-relaxed text-amber-900"
-          >
-            Chưa phát hiện cấu hình{" "}
-            <code className="font-mono">NEXT_PUBLIC_SUPABASE_URL</code> và{" "}
-            <code className="font-mono">NEXT_PUBLIC_SUPABASE_ANON_KEY</code>{" "}
-            trong <code className="font-mono">.env.local</code>.
-          </div>
-        ) : null}
+        <ActionNotice result={notice} />
 
         {resetSuccess && !notice ? (
           <div
@@ -154,28 +127,13 @@ function LoginFormCard() {
           </div>
         ) : null}
 
-        {notice ? (
-          <div
-            role={notice.ok ? "status" : "alert"}
-            className={
-              notice.ok
-                ? "rounded-lg border border-accent-border bg-accent-soft px-3.5 py-2.5 text-xs font-medium text-accent"
-                : "rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-800"
-            }
-          >
-            {notice.message}
-          </div>
-        ) : null}
-
         <form
           onSubmit={handleSubmit(onSubmit)}
           className="space-y-4"
           noValidate
         >
           <div className="space-y-1.5">
-            <Label htmlFor="login-email">
-              Email hoặc địa chỉ email đã đăng ký
-            </Label>
+            <Label htmlFor="login-email">Email</Label>
             <Input
               id="login-email"
               type="email"
@@ -219,7 +177,7 @@ function LoginFormCard() {
             <span>Ghi nhớ đăng nhập</span>
           </label>
 
-          <Button type="submit" className="w-full" disabled={isSubmitting}>
+          <Button type="submit" className="w-full" disabled={isSubmitting || unavailable}>
             {isSubmitting ? "Đang đăng nhập..." : "Đăng nhập"}
           </Button>
         </form>

@@ -3,10 +3,12 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import Image from "next/image";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useEffect } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
+import { ActionNotice } from "@/app/_components/action-notice";
+import { useSessionAction } from "@/app/_components/use-session-action";
 import { PageContainer } from "@/components/layout/page-container";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -21,9 +23,8 @@ import {
 import { CheckCircleIcon, ShieldCheckIcon } from "@/components/ui/icons";
 import { FieldError, Input, Label } from "@/components/ui/input";
 import { PasswordInput } from "@/components/ui/password-input";
-import { supabaseMarketplaceRepository } from "@/lib/data/supabase-marketplace-repository";
-import { isSupabaseConfigured } from "@/lib/env";
 import { cn } from "@/lib/utils";
+import { sanitizeRedirectPath } from "@/modules/auth/redirect";
 import { signUpAction } from "@/modules/auth/session-actions";
 
 const registerSchema = z
@@ -58,26 +59,25 @@ const registerSchema = z
 type RegisterFormValues = z.infer<typeof registerSchema>;
 
 function RegisterFormCard() {
-  const router = useRouter();
   const searchParams = useSearchParams();
-  const nextPath = searchParams.get("next") ?? undefined;
-  const configured = isSupabaseConfigured();
+  const nextPath = sanitizeRedirectPath(searchParams.get("next"), "") || undefined;
+  const initialRole =
+    searchParams.get("role") === "employer" || nextPath?.split("?")[0] === "/business"
+      ? "employer"
+      : "worker";
 
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [confirmationMessage, setConfirmationMessage] = useState<string | null>(
-    null,
-  );
+  const { run, pending, unavailable, notice } = useSessionAction();
 
   const {
     register,
     handleSubmit,
     setValue,
     control,
-    formState: { errors, isSubmitting },
+    formState: { errors, isSubmitting: validating },
   } = useForm<RegisterFormValues>({
     resolver: zodResolver(registerSchema),
     defaultValues: {
-      initialRole: "worker",
+      initialRole,
       fullName: "",
       email: "",
       password: "",
@@ -91,30 +91,22 @@ function RegisterFormCard() {
     name: "initialRole",
   });
 
-  async function onSubmit(values: RegisterFormValues) {
-    setErrorMessage(null);
-    const res = await signUpAction(values);
+  // Query-only navigation can keep the form mounted. Preserve the entered details.
+  useEffect(() => {
+    setValue("initialRole", initialRole);
+  }, [initialRole, setValue]);
 
-    if (!res.ok) {
-      setErrorMessage(res.message);
-      return;
-    }
+  const isSubmitting = validating || pending;
 
-    if (res.requiresEmailConfirmation) {
-      setConfirmationMessage(res.message);
-      return;
-    }
-
-    await supabaseMarketplaceRepository.refresh();
-    router.push(res.redirectTo ?? nextPath ?? "/");
-    router.refresh();
+  function onSubmit(values: RegisterFormValues) {
+    return run(() => signUpAction({ ...values, next: nextPath }));
   }
 
   const loginHref = nextPath
     ? `/login?next=${encodeURIComponent(nextPath)}`
     : "/login";
 
-  if (confirmationMessage) {
+  if (notice?.ok && notice.requiresEmailConfirmation) {
     return (
       <Card>
         <CardHeader className="space-y-3">
@@ -122,7 +114,7 @@ function RegisterFormCard() {
             <CheckCircleIcon className="h-5 w-5" />
           </div>
           <CardTitle className="text-xl">Kiểm tra email xác nhận</CardTitle>
-          <CardDescription>{confirmationMessage}</CardDescription>
+          <CardDescription>{notice.message}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3 text-xs leading-relaxed text-ink-secondary">
           <p>
@@ -160,32 +152,12 @@ function RegisterFormCard() {
           Đăng ký tài khoản mới
         </CardTitle>
         <CardDescription>
-          Tạo tài khoản trên nền tảng Việc Làm F&amp;B. Bạn có thể chuyển đổi
-          hoặc sử dụng đồng thời cả hai vai trò bất cứ lúc nào sau khi đăng ký.
+          Bạn có thể tìm việc và tuyển người bằng cùng một tài khoản.
         </CardDescription>
       </CardHeader>
 
       <CardContent className="space-y-4">
-        {!configured ? (
-          <div
-            role="alert"
-            className="rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs leading-relaxed text-amber-900"
-          >
-            Chưa phát hiện cấu hình{" "}
-            <code className="font-mono">NEXT_PUBLIC_SUPABASE_URL</code> và{" "}
-            <code className="font-mono">NEXT_PUBLIC_SUPABASE_ANON_KEY</code>{" "}
-            trong <code className="font-mono">.env.local</code>.
-          </div>
-        ) : null}
-
-        {errorMessage ? (
-          <div
-            role="alert"
-            className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-800"
-          >
-            {errorMessage}
-          </div>
-        ) : null}
+        <ActionNotice result={notice} />
 
         <form
           onSubmit={handleSubmit(onSubmit)}
@@ -198,6 +170,7 @@ function RegisterFormCard() {
               <button
                 type="button"
                 disabled={isSubmitting}
+                aria-pressed={selectedRole === "worker"}
                 onClick={() =>
                   setValue("initialRole", "worker", { shouldValidate: true })
                 }
@@ -213,7 +186,7 @@ function RegisterFormCard() {
                     Người tìm việc
                   </span>
                   {selectedRole === "worker" ? (
-                    <Badge variant="verified">Đã chọn</Badge>
+                    <Badge className="shrink-0" variant="verified">Đã chọn</Badge>
                   ) : null}
                 </div>
                 <span className="text-xs text-ink-secondary">
@@ -224,6 +197,7 @@ function RegisterFormCard() {
               <button
                 type="button"
                 disabled={isSubmitting}
+                aria-pressed={selectedRole === "employer"}
                 onClick={() =>
                   setValue("initialRole", "employer", { shouldValidate: true })
                 }
@@ -236,10 +210,10 @@ function RegisterFormCard() {
               >
                 <div className="flex w-full items-center justify-between gap-2">
                   <span className="text-sm font-semibold text-ink">
-                    Chủ quán / Nhà tuyển dụng
+                    Chủ quán
                   </span>
                   {selectedRole === "employer" ? (
-                    <Badge variant="verified">Đã chọn</Badge>
+                    <Badge className="shrink-0" variant="verified">Đã chọn</Badge>
                   ) : null}
                 </div>
                 <span className="text-xs text-ink-secondary">
@@ -248,8 +222,7 @@ function RegisterFormCard() {
               </button>
             </div>
             <p className="text-xs text-ink-muted">
-              Lựa chọn này chỉ đặt giao diện mặc định ban đầu — tài khoản không
-              bị giới hạn cố định vào một vai trò.
+              Bạn có thể đổi vai trò bất cứ lúc nào trong phần Tài khoản.
             </p>
           </div>
 
@@ -322,7 +295,7 @@ function RegisterFormCard() {
             <FieldError message={errors.acceptTerms?.message} />
           </div>
 
-          <Button type="submit" className="w-full" disabled={isSubmitting}>
+          <Button type="submit" className="w-full" disabled={isSubmitting || unavailable}>
             {isSubmitting ? "Đang tạo tài khoản..." : "Đăng ký"}
           </Button>
         </form>

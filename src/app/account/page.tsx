@@ -2,10 +2,12 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
+import { ActionNotice } from "@/app/_components/action-notice";
+import { useSessionAction } from "@/app/_components/use-session-action";
+import { MarketplacePage } from "@/app/_components/marketplace-page";
 import { PageContainer } from "@/components/layout/page-container";
 import { useMarketplace } from "@/components/providers/marketplace-provider";
 import { Badge } from "@/components/ui/badge";
@@ -20,40 +22,49 @@ import {
 import { LogOutIcon, ShieldCheckIcon } from "@/components/ui/icons";
 import { FieldError, Input, Label } from "@/components/ui/input";
 import { SectionHeader } from "@/components/ui/section-header";
-import { supabaseMarketplaceRepository } from "@/lib/data/supabase-marketplace-repository";
+import type { ActionResult } from "@/lib/data/marketplace-repository";
 import { getRoleLabel } from "@/lib/data/marketplace-format";
-import { isSupabaseConfigured } from "@/lib/env";
 import { cn } from "@/lib/utils";
 import { signOutAction } from "@/modules/auth/session-actions";
 
 const accountFormSchema = z.object({
-  fullName: z.string().trim().min(2, "Họ tên tối thiểu 2 ký tự.").max(120),
+  fullName: z.string().trim().min(2, "Họ tên tối thiểu 2 ký tự.").max(120, "Họ tên tối đa 120 ký tự."),
   displayName: z
     .string()
     .trim()
     .min(2, "Tên hiển thị tối thiểu 2 ký tự.")
-    .max(80),
+    .max(80, "Tên hiển thị tối đa 80 ký tự."),
   privatePhone: z
     .string()
     .trim()
     .min(7, "Số điện thoại tối thiểu 7 ký tự.")
-    .max(32),
-  privateEmail: z.string().trim().email("Email không hợp lệ."),
+    .max(32, "Số điện thoại tối đa 32 ký tự."),
+  privateEmail: z.string().trim().email("Email không hợp lệ.").max(255, "Email tối đa 255 ký tự."),
 });
 
 type AccountFormValues = z.infer<typeof accountFormSchema>;
 
 export default function AccountPage() {
-  const router = useRouter();
-  const {
-    state,
-    switchRole,
-    updateAccountDetails,
-  } = useMarketplace();
-  const [notice, setNotice] = useState<string | null>(null);
-  const [isLoggingOut, setIsLoggingOut] = useState(false);
-  const configured = isSupabaseConfigured();
+  const signOut = useSessionAction();
 
+  if (signOut.pending && signOut.notice?.ok) {
+    return (
+      <PageContainer className="py-10">
+        <ActionNotice result={signOut.notice} />
+      </PageContainer>
+    );
+  }
+
+  return (
+    <MarketplacePage requireAccount>
+      <AccountSettings signOut={signOut} />
+    </MarketplacePage>
+  );
+}
+
+function AccountSettings({ signOut }: { signOut: ReturnType<typeof useSessionAction> }) {
+  const { state, switchRole, updateAccountDetails } = useMarketplace();
+  const [notice, setNotice] = useState<ActionResult | null>(null);
 
   const {
     register,
@@ -70,8 +81,8 @@ export default function AccountPage() {
   });
 
   async function onSubmit(values: AccountFormValues) {
-    const res = await updateAccountDetails(values);
-    setNotice(res.message);
+    setNotice(null);
+    setNotice(await updateAccountDetails(values));
   }
 
   return (
@@ -79,18 +90,9 @@ export default function AccountPage() {
       <div className="space-y-8">
         <SectionHeader
           eyebrow="Tài khoản & Vai trò"
-          title="Chuyển đổi vai trò Người tìm việc / Chủ quán"
-          description="Trên nền tảng, một tài khoản duy nhất có thể vừa tìm việc bán thời gian vừa quản lý cửa hàng F&B của riêng mình."
+          title="Vai trò và thông tin cá nhân"
+          description="Bạn có thể tìm việc và quản lý cửa hàng bằng cùng một tài khoản."
         />
-
-        {notice ? (
-          <div
-            role="status"
-            className="rounded-xl border border-accent-border bg-accent-soft px-4 py-3 text-sm font-medium text-accent"
-          >
-            {notice}
-          </div>
-        ) : null}
 
         <div className="grid gap-6 lg:grid-cols-12">
           <div className="space-y-6 lg:col-span-7">
@@ -107,10 +109,9 @@ export default function AccountPage() {
               <CardContent className="grid gap-3 sm:grid-cols-2">
                 <button
                   type="button"
-                  onClick={() => {
-                    switchRole("worker");
-                    setNotice("Đã chuyển sang chế độ Người tìm việc.");
-                  }}
+                  onClick={() => switchRole("worker")}
+                  aria-pressed={state.account.activeRole === "worker"}
+                  disabled={signOut.pending}
                   className={cn(
                     "flex flex-col items-start gap-2 rounded-xl border p-4 text-left transition-colors",
                     state.account.activeRole === "worker"
@@ -134,10 +135,9 @@ export default function AccountPage() {
 
                 <button
                   type="button"
-                  onClick={() => {
-                    switchRole("employer");
-                    setNotice("Đã chuyển sang chế độ Chủ quán / Tuyển dụng.");
-                  }}
+                  onClick={() => switchRole("employer")}
+                  aria-pressed={state.account.activeRole === "employer"}
+                  disabled={signOut.pending}
                   className={cn(
                     "flex flex-col items-start gap-2 rounded-xl border p-4 text-left transition-colors",
                     state.account.activeRole === "employer"
@@ -204,34 +204,19 @@ export default function AccountPage() {
                   <ShieldCheckIcon className="mt-0.5 h-4 w-4 shrink-0 text-accent" />
                   <span>
                     Thông tin liên hệ riêng tư (số điện thoại, email) không hiển
-                    thị công khai trên tin tuyển dụng hay hồ sơ ứng viên; chính
-                    sách Supabase RLS chỉ cho phép hai bên trong một giao dịch
-                    công việc hợp lệ xem.
+                    thị công khai trên tin tuyển dụng hay hồ sơ ứng viên.
                   </span>
                 </p>
-                {configured ? (
-                  <Button
-                    variant="danger"
-                    size="sm"
-                    disabled={isLoggingOut}
-                    onClick={async () => {
-                      setIsLoggingOut(true);
-                      try {
-                        await signOutAction();
-                        await supabaseMarketplaceRepository.refresh();
-                        router.push("/login");
-                        router.refresh();
-                      } finally {
-                        setIsLoggingOut(false);
-                      }
-                    }}
-                  >
-                    <LogOutIcon className="h-3.5 w-3.5" />
-                    <span>
-                      {isLoggingOut ? "Đang đăng xuất..." : "Đăng xuất"}
-                    </span>
-                  </Button>
-                ) : null}
+                <ActionNotice result={signOut.notice} />
+                <Button
+                  variant="danger"
+                  size="sm"
+                  disabled={signOut.pending || isSubmitting}
+                  onClick={() => signOut.run(signOutAction)}
+                >
+                  <LogOutIcon className="h-3.5 w-3.5" />
+                  <span>{signOut.pending ? "Đang đăng xuất…" : "Đăng xuất"}</span>
+                </Button>
               </CardContent>
             </Card>
 
@@ -254,6 +239,8 @@ export default function AccountPage() {
                   <Label htmlFor="acc-fullName">Họ và tên</Label>
                   <Input
                     id="acc-fullName"
+                    autoComplete="name"
+                    readOnly={isSubmitting || signOut.pending}
                     hasError={Boolean(errors.fullName)}
                     {...register("fullName")}
                   />
@@ -264,6 +251,8 @@ export default function AccountPage() {
                   <Label htmlFor="acc-displayName">Tên hiển thị ngắn</Label>
                   <Input
                     id="acc-displayName"
+                    autoComplete="nickname"
+                    readOnly={isSubmitting || signOut.pending}
                     hasError={Boolean(errors.displayName)}
                     {...register("displayName")}
                   />
@@ -276,6 +265,9 @@ export default function AccountPage() {
                   </Label>
                   <Input
                     id="acc-phone"
+                    type="tel"
+                    autoComplete="tel"
+                    readOnly={isSubmitting || signOut.pending}
                     hasError={Boolean(errors.privatePhone)}
                     {...register("privatePhone")}
                   />
@@ -288,6 +280,8 @@ export default function AccountPage() {
                   </Label>
                   <Input
                     id="acc-email"
+                    autoComplete="email"
+                    readOnly={isSubmitting || signOut.pending}
                     type="email"
                     hasError={Boolean(errors.privateEmail)}
                     {...register("privateEmail")}
@@ -295,12 +289,13 @@ export default function AccountPage() {
                   <FieldError message={errors.privateEmail?.message} />
                 </div>
 
+                <ActionNotice result={notice} />
                 <Button
                   type="submit"
                   className="w-full"
-                  disabled={isSubmitting}
+                  disabled={isSubmitting || signOut.pending}
                 >
-                  Lưu thông tin tài khoản
+                  {isSubmitting ? "Đang lưu…" : "Lưu thông tin tài khoản"}
                 </Button>
               </form>
             </CardContent>

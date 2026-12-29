@@ -127,7 +127,15 @@ All contributions must follow [AGENTS.md](AGENTS.md), including:
 
 ### Marketplace thông tin tuyển dụng F&B
 
-Giao diện không hiển thị trạng thái xác minh hồ sơ cá nhân hoặc doanh nghiệp. Ứng dụng chỉ sử dụng dữ liệu Supabase. Khi chưa cấu hình Supabase, danh sách tin tuyển dụng trống.
+Giao diện không hiển thị trạng thái xác minh hồ sơ cá nhân hoặc doanh nghiệp. Ứng dụng chỉ sử dụng dữ liệu Supabase. Khi chưa cấu hình Supabase, trang chủ báo chưa kết nối nguồn tin. Biểu mẫu tài khoản tạm khóa nút gửi. Ứng dụng không tạo tin giả để lấp chỗ trống.
+
+Trang chủ hỗ trợ tìm kiếm tiếng Việt có hoặc không dấu, kết hợp khu vực, mức lương, hình thức và nhãn tuyển gấp. Mỗi lượt hiển thị thêm tối đa 12 tin từ dữ liệu đã tải. Bộ lọc và số tin đã mở được giữ trong bộ nhớ khi chuyển trang trong ứng dụng. Tải lại toàn trang sẽ đặt lại bộ lọc. Số tin lấy được vẫn phụ thuộc giới hạn trả về của Supabase.
+
+Truy cập `/register?role=employer` để chọn sẵn vai trò chủ quán. Các trang yêu cầu đăng nhập giữ đường dẫn quay lại sau xác thực. Khi đổi phiên, ứng dụng xóa dữ liệu tài khoản cũ khỏi bộ nhớ và thông báo cho những tab hỗ trợ BroadcastChannel. Tab ẩn tạm dừng kiểm tra tin quảng bá và số dư đang chờ thanh toán.
+
+Chạy `node --test tests/*.test.mjs` trên Node 22.15 trở lên hoặc Node 24 để kiểm tra tìm kiếm, phiên, truy vấn, chuyển hướng và SePay tại máy. Các bài kiểm thử sử dụng dữ liệu cô lập. Để kiểm tra RLS và giao dịch thật, dùng dự án Supabase kiểm thử và các tệp SQL trong `supabase/tests/`.
+
+Ảnh trang chủ từ Pexels gồm [nhân viên quán cà phê](https://www.pexels.com/photo/6205605/) và [pha cà phê](https://www.pexels.com/photo/302899/).
 
 Mở `/applications#transactions` để xem giao dịch của tài khoản hiện tại. Nhãn tranh chấp dựa trên trạng thái giao dịch, không công khai hồ sơ hay bằng chứng.
 

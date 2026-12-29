@@ -10,10 +10,9 @@ import type {
   UpdateAccountPayload,
   UpdateWorkerProfilePayload,
 } from "@/lib/data/marketplace-repository";
-import type { MarketplaceState } from "@/lib/data/marketplace-types";
+import { MarketplaceStore } from "@/lib/data/marketplace-store";
 import { isSupabaseConfigured } from "@/lib/env";
-import { createSupabaseBrowserClient } from "@/lib/supabase/client";
-import type { JobStatus, ParticipantRole } from "@/lib/supabase/enums";
+import type { JobStatus } from "@/lib/supabase/enums";
 import {
   decideApplicationAction,
   submitApplicationAction,
@@ -31,183 +30,99 @@ import {
 } from "@/modules/profiles/actions";
 import { confirmTransactionCompletionAction } from "@/modules/transactions/actions";
 
-const EMPTY_SUPABASE_STATE: MarketplaceState = {
-  account: {
-    activeRole: "worker",
-    id: "",
-    fullName: "Khách",
-    displayName: "Khách",
-    privatePhone: "",
-    privateEmail: "",
-  },
-  workerProfiles: [],
-  businesses: [],
-  channels: [],
-  jobs: [],
-  applications: [],
-  transactions: [],
-  feedbacks: [],
-};
-
-export class SupabaseMarketplaceRepository implements MarketplaceRepository {
-  private snapshot: MarketplaceState = EMPTY_SUPABASE_STATE;
-  private listeners = new Set<() => void>();
-  private initialized = false;
-  private hasExplicitRoleChoice = false;
-
-  getState(): MarketplaceState {
-    return this.snapshot;
-  }
-
-  getServerSnapshot(): MarketplaceState {
-    return EMPTY_SUPABASE_STATE;
-  }
-
-  subscribe(onChange: () => void): () => void {
-    this.listeners.add(onChange);
-    if (typeof window !== "undefined" && !this.initialized) {
-      this.initialized = true;
-      void this.refresh();
-
-      if (isSupabaseConfigured()) {
+export class SupabaseMarketplaceRepository extends MarketplaceStore implements MarketplaceRepository {
+  constructor() {
+    super({
+      configured: isSupabaseConfigured(),
+      load: loadMarketplaceStateAction,
+      persistRole: setActiveRoleCookieAction,
+      listen(onChange, onSessionChange) {
+        let disposed = false;
+        let unsubscribe: (() => void) | undefined;
+        let channel: BroadcastChannel | undefined;
         try {
-          const supabase = createSupabaseBrowserClient();
-          supabase.auth.onAuthStateChange((event) => {
-            if (
-              event === "SIGNED_IN" ||
-              event === "SIGNED_OUT" ||
-              event === "TOKEN_REFRESHED" ||
-              event === "USER_UPDATED"
-            ) {
-              if (event === "SIGNED_OUT") {
-                this.hasExplicitRoleChoice = false;
-              }
-              void this.refresh();
-            }
-          });
+          channel = new BroadcastChannel("marketplace-session");
+          channel.onmessage = onSessionChange;
         } catch {
-          // Ignore browser listener setup if env is invalid
+          // Some browsers disable cross-tab communication in private contexts.
         }
-      }
-    }
-    return () => {
-      this.listeners.delete(onChange);
-    };
-  }
-
-  private emit(): void {
-    this.listeners.forEach((listener) => listener());
-  }
-
-  async refresh(): Promise<void> {
-    const res = await loadMarketplaceStateAction();
-    if (res.configured && res.state) {
-      const nextRole = this.hasExplicitRoleChoice
-        ? this.snapshot.account.activeRole
-        : res.state.account.activeRole;
-
-      this.snapshot = {
-        ...res.state,
-        account: {
-          ...res.state.account,
-          activeRole: nextRole,
-        },
-      };
-      this.emit();
-    }
-  }
-
-  switchRole(role: ParticipantRole): ActionResult {
-    this.hasExplicitRoleChoice = true;
-    this.snapshot = {
-      ...this.snapshot,
-      account: {
-        ...this.snapshot.account,
-        activeRole: role,
+        // Load the Supabase SDK independently of the first server read.
+        void import("@/lib/supabase/client").then(({ createSupabaseBrowserClient }) => {
+          if (disposed) return;
+          const supabase = createSupabaseBrowserClient();
+          const { data } = supabase.auth.onAuthStateChange((event, session) => {
+            onChange(event, session?.user.id ?? "");
+          });
+          unsubscribe = () => data.subscription.unsubscribe();
+        }).catch(() => {
+          // Reads and mutations still use the authenticated server actions.
+        });
+        return {
+          notify: () => channel?.postMessage("changed"),
+          unsubscribe() {
+            disposed = true;
+            unsubscribe?.();
+            channel?.close();
+          },
+        };
       },
-    };
-    this.emit();
-    void setActiveRoleCookieAction(role);
-    return { ok: true, message: "Đã chuyển vai trò làm việc." };
+    });
   }
 
   async updateAccountDetails(
     input: UpdateAccountPayload,
   ): Promise<ActionResult> {
-    const res = await updateAccountDetailsAction(input);
-    if (res.ok) await this.refresh();
-    return res;
+    return this.mutate(() => updateAccountDetailsAction(input));
   }
 
   async updateWorkerProfile(
     input: UpdateWorkerProfilePayload,
   ): Promise<ActionResult> {
-    const res = await updateWorkerProfileAction(input);
-    if (res.ok) await this.refresh();
-    return res;
+    return this.mutate(() => updateWorkerProfileAction(input));
   }
 
   async submitApplication(
     input: SubmitApplicationPayload,
   ): Promise<ActionResult> {
-    const res = await submitApplicationAction(input);
-    if (res.ok) await this.refresh();
-    return res;
+    return this.mutate(() => submitApplicationAction(input));
   }
 
   async withdrawApplication(applicationId: string): Promise<ActionResult> {
-    const res = await withdrawApplicationAction(applicationId);
-    if (res.ok) await this.refresh();
-    return res;
+    return this.mutate(() => withdrawApplicationAction(applicationId));
   }
 
   async decideApplication(
     applicationId: string,
     decision: ApplicationDecision,
   ): Promise<ActionResult> {
-    const res = await decideApplicationAction(applicationId, decision);
-    if (res.ok) await this.refresh();
-    return res;
+    return this.mutate(() => decideApplicationAction(applicationId, decision));
   }
 
   async createBusiness(input: CreateBusinessPayload): Promise<ActionResult> {
-    const res = await createBusinessAction(input);
-    if (res.ok) await this.refresh();
-    return res;
+    return this.mutate(() => createBusinessAction(input));
   }
 
   async createChannel(input: CreateChannelPayload): Promise<ActionResult> {
-    const res = await createChannelAction(input);
-    if (res.ok) await this.refresh();
-    return res;
+    return this.mutate(() => createChannelAction(input));
   }
 
   async createJob(input: CreateJobPayload): Promise<ActionResult> {
-    const res = await createJobAction(input);
-    if (res.ok) await this.refresh();
-    return res;
+    return this.mutate(() => createJobAction(input));
   }
 
   async setJobStatus(jobId: string, status: JobStatus): Promise<ActionResult> {
-    const res = await setJobStatusAction(jobId, status);
-    if (res.ok) await this.refresh();
-    return res;
+    return this.mutate(() => setJobStatusAction(jobId, status));
   }
 
   async confirmTransactionCompletion(
     transactionId: string,
   ): Promise<ActionResult> {
-    const res = await confirmTransactionCompletionAction(transactionId);
-    if (res.ok) await this.refresh();
-    return res;
+    return this.mutate(() => confirmTransactionCompletionAction(transactionId));
   }
 
   async submitFeedback(input: SubmitFeedbackPayload): Promise<ActionResult> {
-    const res = await submitFeedbackAction(input);
-    if (res.ok) await this.refresh();
-    return res;
+    return this.mutate(() => submitFeedbackAction(input));
   }
-
 }
 
 export const supabaseMarketplaceRepository = new SupabaseMarketplaceRepository();

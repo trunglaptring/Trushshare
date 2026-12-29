@@ -1,44 +1,36 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
-import { Geist, Geist_Mono } from "next/font/google";
+import { Plus_Jakarta_Sans } from "next/font/google";
+import { JobSearchProvider } from "@/components/jobs/job-search-provider";
 import { AppFooter } from "@/components/layout/app-footer";
 import { AppHeader } from "@/components/layout/app-header";
 import { MarketplaceProvider } from "@/components/providers/marketplace-provider";
 import "./globals.css";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
-  subsets: ["latin"],
-});
-
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
+const jakarta = Plus_Jakarta_Sans({
+  variable: "--font-jakarta",
+  subsets: ["latin", "vietnamese"],
 });
 
 export const metadata: Metadata = {
   title: {
-    default: "Việc Làm F&B | Marketplace thông tin tuyển dụng F&B",
-    template: "%s | Việc Làm F&B",
+    default: "Việc làm F&B | Tìm việc theo ca và tuyển nhân viên",
+    template: "%s | Việc làm F&B",
   },
   description:
-    "Marketplace thông tin tuyển dụng F&B cho cửa hàng và người làm theo ca. Xem lịch sử giao dịch, phản hồi hai chiều và trạng thái tranh chấp.",
+    "Tìm việc tại quán cà phê và nhà hàng theo khu vực, lịch làm và mức lương. Ứng tuyển, theo dõi ca làm và gửi đánh giá sau mỗi ca.",
 };
 
-export default function RootLayout({
-  children,
-}: Readonly<{
-  children: ReactNode;
-}>) {
+export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html
-      lang="vi"
-      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
-    >
-      <body className="min-h-full flex flex-col bg-canvas text-ink">
+    <html lang="vi" data-scroll-behavior="smooth" className={`${jakarta.variable} h-full antialiased`}>
+      <body className="flex min-h-dvh flex-col">
+        <a href="#main" className="skip-link">Bỏ qua điều hướng</a>
         <MarketplaceProvider>
           <AppHeader />
-          <main className="flex-1">{children}</main>
+          <main id="main" className="flex-1">
+            <JobSearchProvider>{children}</JobSearchProvider>
+          </main>
           <AppFooter />
         </MarketplaceProvider>
       </body>

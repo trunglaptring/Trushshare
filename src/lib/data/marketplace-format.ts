@@ -6,8 +6,10 @@ import type {
   PayUnit,
 } from "@/lib/supabase/enums";
 
+const vnd = new Intl.NumberFormat("vi-VN");
+
 export function formatCurrencyVnd(amount: number): string {
-  return `${new Intl.NumberFormat("vi-VN").format(amount)} đ`;
+  return `${vnd.format(amount)} đ`;
 }
 
 export function formatPayRate(amount: number, unit: PayUnit): string {

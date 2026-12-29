@@ -2,9 +2,10 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import Link from "next/link";
-import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
+import { ActionNotice } from "@/app/_components/action-notice";
+import { useSessionAction } from "@/app/_components/use-session-action";
 import { PageContainer } from "@/components/layout/page-container";
 import { Button } from "@/components/ui/button";
 import {
@@ -15,7 +16,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { ArrowLeftIcon, CheckCircleIcon } from "@/components/ui/icons";
+import { ArrowLeftIcon } from "@/components/ui/icons";
 import { FieldError, Input, Label } from "@/components/ui/input";
 import { requestPasswordResetAction } from "@/modules/auth/session-actions";
 
@@ -30,23 +31,21 @@ const forgotSchema = z.object({
 type ForgotFormValues = z.infer<typeof forgotSchema>;
 
 export default function ForgotPasswordPage() {
-  const [notice, setNotice] = useState<{ ok: boolean; message: string } | null>(
-    null,
-  );
+  const { run, pending, unavailable, notice } = useSessionAction();
 
   const {
     register,
     handleSubmit,
-    formState: { errors, isSubmitting },
+    formState: { errors, isSubmitting: validating },
   } = useForm<ForgotFormValues>({
     resolver: zodResolver(forgotSchema),
     defaultValues: { email: "" },
   });
 
-  async function onSubmit(values: ForgotFormValues) {
-    setNotice(null);
-    const res = await requestPasswordResetAction(values);
-    setNotice({ ok: res.ok, message: res.message });
+  const isSubmitting = validating || pending;
+
+  function onSubmit(values: ForgotFormValues) {
+    return run(() => requestPasswordResetAction(values));
   }
 
   return (
@@ -70,21 +69,7 @@ export default function ForgotPasswordPage() {
           </CardHeader>
 
           <CardContent className="space-y-4">
-            {notice ? (
-              <div
-                role={notice.ok ? "status" : "alert"}
-                className={
-                  notice.ok
-                    ? "flex items-start gap-2 rounded-lg border border-accent-border bg-accent-soft px-3.5 py-3 text-xs leading-relaxed font-medium text-accent"
-                    : "rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-800"
-                }
-              >
-                {notice.ok ? (
-                  <CheckCircleIcon className="mt-0.5 h-4 w-4 shrink-0" />
-                ) : null}
-                <span>{notice.message}</span>
-              </div>
-            ) : null}
+            <ActionNotice result={notice} />
 
             <form
               onSubmit={handleSubmit(onSubmit)}
@@ -105,7 +90,7 @@ export default function ForgotPasswordPage() {
                 <FieldError message={errors.email?.message} />
               </div>
 
-              <Button type="submit" className="w-full" disabled={isSubmitting}>
+              <Button type="submit" className="w-full" disabled={isSubmitting || unavailable}>
                 {isSubmitting
                   ? "Đang gửi liên kết..."
                   : "Gửi liên kết đặt lại mật khẩu"}

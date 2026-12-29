@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { readReviews } from "@/modules/feedback/public";
+import type { readReviews } from "@/modules/feedback/public";
 
 type Target = { kind: "business" | "worker"; id: string };
 type Page = Awaited<ReturnType<typeof readReviews>>;
@@ -15,7 +15,9 @@ function ReviewList({ kind, id }: Target) {
 
   useEffect(() => {
     let current = true;
-    readReviews({ p_kind: kind, p_target: id, p_offset: offset }).then(
+    import("@/modules/feedback/public").then(({ readReviews }) =>
+      current ? readReviews({ p_kind: kind, p_target: id, p_offset: offset }) : null,
+    ).then(
       result => { if (current) setPage(result); },
       () => { if (current) setPage(null); },
     );

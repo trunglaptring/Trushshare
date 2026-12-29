@@ -8,6 +8,9 @@ import { useParams } from "next/navigation";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
+import { ActionNotice } from "@/app/_components/action-notice";
+import type { ActionResult } from "@/lib/data/marketplace-repository";
+import { MarketplacePage } from "@/app/_components/marketplace-page";
 import { PageContainer } from "@/components/layout/page-container";
 import { useMarketplace } from "@/components/providers/marketplace-provider";
 import { Badge } from "@/components/ui/badge";
@@ -53,13 +56,18 @@ const applyFormSchema = z.object({
 type ApplyFormValues = z.infer<typeof applyFormSchema>;
 
 export default function JobDetailPage() {
+  return (
+    <MarketplacePage>
+      <JobDetail />
+    </MarketplacePage>
+  );
+}
+
+function JobDetail() {
   const params = useParams<{ id: string }>();
   const jobId = params.id;
   const { state, submitApplication } = useMarketplace();
-  const [feedbackBanner, setFeedbackBanner] = useState<{
-    ok: boolean;
-    message: string;
-  } | null>(null);
+  const [feedbackBanner, setFeedbackBanner] = useState<ActionResult | null>(null);
 
   const job = state.jobs.find((j) => j.id === jobId);
   const channel = job
@@ -115,6 +123,7 @@ export default function JobDetailPage() {
     if (!job) {
       return;
     }
+    setFeedbackBanner(null);
     const res = await submitApplication({
       jobId: job.id,
       coverNote: values.coverNote,
@@ -124,7 +133,7 @@ export default function JobDetailPage() {
   }
 
   return (
-    <PageContainer className="py-8 sm:py-10">
+    <PageContainer className="py-8 wrap-anywhere sm:py-10">
       <div className="space-y-6">
         <Link
           href="/"
@@ -194,7 +203,7 @@ export default function JobDetailPage() {
                   <h2 className="text-base font-semibold text-ink">
                     Mô tả công việc
                   </h2>
-                  <p className="text-sm leading-relaxed text-ink-secondary">
+                  <p className="text-sm leading-relaxed whitespace-pre-line text-ink-secondary">
                     {job.description}
                   </p>
                 </div>
@@ -203,9 +212,12 @@ export default function JobDetailPage() {
                   <h2 className="text-base font-semibold text-ink">
                     Yêu cầu vị trí
                   </h2>
+                  {!job.requirements.length && (
+                    <p className="text-sm text-ink-secondary">Cửa hàng chưa nêu yêu cầu riêng.</p>
+                  )}
                   <ul className="space-y-2 text-sm text-ink-secondary">
-                    {job.requirements.map((req) => (
-                      <li key={req} className="flex items-start gap-2">
+                    {job.requirements.map((req, index) => (
+                      <li key={index} className="flex items-start gap-2">
                         <CheckCircleIcon className="mt-0.5 h-4 w-4 shrink-0 text-accent" />
                         <span>{req}</span>
                       </li>
@@ -242,8 +254,7 @@ export default function JobDetailPage() {
                 <p className="flex items-center gap-1.5 text-xs text-ink-muted">
                   <ShieldCheckIcon className="h-3.5 w-3.5 shrink-0" />
                   <span>
-                    Mã số đăng ký kinh doanh và số điện thoại riêng tư chỉ được
-                    chia sẻ khi hai bên phát sinh giao dịch công việc hợp lệ.
+                    Thông tin liên hệ riêng tư của hai bên được ẩn trên tin tuyển dụng.
                   </span>
                 </p>
               </CardContent>
@@ -261,18 +272,7 @@ export default function JobDetailPage() {
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
-                {feedbackBanner ? (
-                  <div
-                    role="status"
-                    className={
-                      feedbackBanner.ok
-                        ? "rounded-lg border border-accent-border bg-accent-soft px-3.5 py-2.5 text-xs font-medium text-accent"
-                        : "rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-800"
-                    }
-                  >
-                    {feedbackBanner.message}
-                  </div>
-                ) : null}
+                <ActionNotice result={feedbackBanner} />
 
                 {!state.account.id ? (
                   <div className="space-y-3 rounded-lg border border-border bg-surface-subtle/60 p-4 text-xs leading-relaxed text-ink-secondary">
@@ -334,6 +334,10 @@ export default function JobDetailPage() {
                       Xem trạng thái tại Quản lý ứng tuyển
                     </Link>
                   </div>
+                ) : feedbackBanner?.ok ? (
+                  <Link className="text-sm font-medium text-accent hover:underline" href="/applications">
+                    Xem đơn đã gửi
+                  </Link>
                 ) : job.status !== "open" ? (
                   <div className="rounded-lg border border-border bg-surface-subtle p-4 text-xs text-ink-secondary">
                     Tin tuyển dụng này đang ở trạng thái{" "}
@@ -353,6 +357,7 @@ export default function JobDetailPage() {
                       <Textarea
                         id="coverNote"
                         placeholder="Ví dụ: Em là sinh viên năm 3, đã từng đứng quầy pha chế 6 tháng và quen máy POS..."
+                        readOnly={isSubmitting}
                         hasError={Boolean(errors.coverNote)}
                         {...register("coverNote")}
                       />
@@ -366,6 +371,7 @@ export default function JobDetailPage() {
                       <Input
                         id="availabilityNote"
                         placeholder="Ví dụ: Sáng T2, T4, T6 và cả ngày T7"
+                        readOnly={isSubmitting}
                         hasError={Boolean(errors.availabilityNote)}
                         {...register("availabilityNote")}
                       />
@@ -377,7 +383,7 @@ export default function JobDetailPage() {
                       className="w-full"
                       disabled={isSubmitting}
                     >
-                      Gửi đơn ứng tuyển
+                      {isSubmitting ? "Đang gửi…" : "Gửi đơn ứng tuyển"}
                     </Button>
                   </form>
                 )}

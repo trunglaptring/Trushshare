@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
+import { MarketplacePage } from "@/app/_components/marketplace-page";
 import { PageContainer } from "@/components/layout/page-container";
 import { useMarketplace } from "@/components/providers/marketplace-provider";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -9,6 +10,14 @@ import { ArrowLeftIcon } from "@/components/ui/icons";
 import { WorkerProfileView } from "@/components/worker/worker-profile-view";
 
 export default function WorkerDetailPage() {
+  return (
+    <MarketplacePage>
+      <WorkerDetail />
+    </MarketplacePage>
+  );
+}
+
+function WorkerDetail() {
   const params = useParams<{ id: string }>();
   const { state } = useMarketplace();
 
@@ -34,7 +43,7 @@ export default function WorkerDetailPage() {
   }
 
   return (
-    <PageContainer className="py-8 sm:py-10">
+    <PageContainer className="py-8 wrap-anywhere sm:py-10">
       <div className="mx-auto max-w-3xl space-y-6">
         <Link
           href="/business"

@@ -2,27 +2,18 @@
 
 import {
   createContext,
-  useCallback,
   useContext,
   useMemo,
   useSyncExternalStore,
   type ReactNode,
 } from "react";
 import type {
-  ActionResult,
-  ApplicationDecision,
-  CreateBusinessPayload,
-  CreateChannelPayload,
-  CreateJobPayload,
   MarketplaceRepository,
-  SubmitApplicationPayload,
-  SubmitFeedbackPayload,
-  UpdateAccountPayload,
-  UpdateWorkerProfilePayload,
+  MarketplaceStatus,
 } from "@/lib/data/marketplace-repository";
 import { supabaseMarketplaceRepository } from "@/lib/data/supabase-marketplace-repository";
 import type { MarketplaceState } from "@/lib/data/marketplace-types";
-import type { JobStatus, ParticipantRole } from "@/lib/supabase/enums";
+import type { ParticipantRole } from "@/lib/supabase/enums";
 
 export type {
   ActionResult,
@@ -33,161 +24,45 @@ export type {
   SubmitFeedbackPayload,
   UpdateAccountPayload,
   UpdateWorkerProfilePayload,
+} from "@/lib/data/marketplace-repository";
+
+const repository: MarketplaceRepository = supabaseMarketplaceRepository;
+const subscribe = repository.subscribe.bind(repository);
+const getSnapshot = repository.getState.bind(repository);
+const getServerSnapshot = repository.getServerSnapshot.bind(repository);
+
+// Keep action references stable across refreshes and reuse the repository contract.
+const actions = {
+  refresh: repository.refresh.bind(repository),
+  resetSession: repository.resetSession.bind(repository),
+  switchRole(role: ParticipantRole) {
+    void repository.switchRole(role);
+  },
+  updateAccountDetails: repository.updateAccountDetails.bind(repository),
+  updateWorkerProfile: repository.updateWorkerProfile.bind(repository),
+  submitApplication: repository.submitApplication.bind(repository),
+  withdrawApplication: repository.withdrawApplication.bind(repository),
+  decideApplication: repository.decideApplication.bind(repository),
+  createBusiness: repository.createBusiness.bind(repository),
+  createChannel: repository.createChannel.bind(repository),
+  createJob: repository.createJob.bind(repository),
+  setJobStatus: repository.setJobStatus.bind(repository),
+  confirmTransactionCompletion: repository.confirmTransactionCompletion.bind(repository),
+  submitFeedback: repository.submitFeedback.bind(repository),
 };
 
-interface MarketplaceContextValue {
+type MarketplaceContextValue = typeof actions & {
   state: MarketplaceState;
-  switchRole: (role: ParticipantRole) => void;
-  updateAccountDetails: (
-    input: UpdateAccountPayload,
-  ) => ActionResult | Promise<ActionResult>;
-  updateWorkerProfile: (
-    input: UpdateWorkerProfilePayload,
-  ) => ActionResult | Promise<ActionResult>;
-  submitApplication: (
-    input: SubmitApplicationPayload,
-  ) => ActionResult | Promise<ActionResult>;
-  withdrawApplication: (
-    applicationId: string,
-  ) => ActionResult | Promise<ActionResult>;
-  decideApplication: (
-    applicationId: string,
-    decision: ApplicationDecision,
-  ) => ActionResult | Promise<ActionResult>;
-  createBusiness: (
-    input: CreateBusinessPayload,
-  ) => ActionResult | Promise<ActionResult>;
-  createChannel: (
-    input: CreateChannelPayload,
-  ) => ActionResult | Promise<ActionResult>;
-  createJob: (
-    input: CreateJobPayload,
-  ) => ActionResult | Promise<ActionResult>;
-  setJobStatus: (
-    jobId: string,
-    status: JobStatus,
-  ) => ActionResult | Promise<ActionResult>;
-  confirmTransactionCompletion: (
-    transactionId: string,
-  ) => ActionResult | Promise<ActionResult>;
-  submitFeedback: (
-    input: SubmitFeedbackPayload,
-  ) => ActionResult | Promise<ActionResult>;
-}
+  status: MarketplaceStatus;
+};
 
 const MarketplaceContext = createContext<MarketplaceContextValue | null>(null);
 
-const activeRepository: MarketplaceRepository = supabaseMarketplaceRepository;
-
-const subscribe = (onStoreChange: () => void) =>
-  activeRepository.subscribe(onStoreChange);
-const getSnapshot = () => activeRepository.getState();
-const getServerSnapshot = () => activeRepository.getServerSnapshot();
-
 export function MarketplaceProvider({ children }: { children: ReactNode }) {
-  const state = useSyncExternalStore(
-    subscribe,
-    getSnapshot,
-    getServerSnapshot,
-  );
-
-  const switchRole = useCallback((role: ParticipantRole) => {
-    void activeRepository.switchRole(role);
-  }, []);
-
-  const updateAccountDetails = useCallback(
-    (input: UpdateAccountPayload) =>
-      activeRepository.updateAccountDetails(input),
-    [],
-  );
-
-  const updateWorkerProfile = useCallback(
-    (input: UpdateWorkerProfilePayload) =>
-      activeRepository.updateWorkerProfile(input),
-    [],
-  );
-
-  const submitApplication = useCallback(
-    (input: SubmitApplicationPayload) =>
-      activeRepository.submitApplication(input),
-    [],
-  );
-
-  const withdrawApplication = useCallback(
-    (applicationId: string) =>
-      activeRepository.withdrawApplication(applicationId),
-    [],
-  );
-
-  const decideApplication = useCallback(
-    (applicationId: string, decision: ApplicationDecision) =>
-      activeRepository.decideApplication(applicationId, decision),
-    [],
-  );
-
-  const createBusiness = useCallback(
-    (input: CreateBusinessPayload) => activeRepository.createBusiness(input),
-    [],
-  );
-
-  const createChannel = useCallback(
-    (input: CreateChannelPayload) => activeRepository.createChannel(input),
-    [],
-  );
-
-  const createJob = useCallback(
-    (input: CreateJobPayload) => activeRepository.createJob(input),
-    [],
-  );
-
-  const setJobStatus = useCallback(
-    (jobId: string, status: JobStatus) =>
-      activeRepository.setJobStatus(jobId, status),
-    [],
-  );
-
-  const confirmTransactionCompletion = useCallback(
-    (transactionId: string) =>
-      activeRepository.confirmTransactionCompletion(transactionId),
-    [],
-  );
-
-  const submitFeedback = useCallback(
-    (input: SubmitFeedbackPayload) => activeRepository.submitFeedback(input),
-    [],
-  );
-
+  const state = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
   const value = useMemo<MarketplaceContextValue>(
-    () => ({
-      state,
-      switchRole,
-      updateAccountDetails,
-      updateWorkerProfile,
-      submitApplication,
-      withdrawApplication,
-      decideApplication,
-      createBusiness,
-      createChannel,
-      createJob,
-      setJobStatus,
-      confirmTransactionCompletion,
-      submitFeedback,
-    }),
-    [
-      state,
-      switchRole,
-      updateAccountDetails,
-      updateWorkerProfile,
-      submitApplication,
-      withdrawApplication,
-      decideApplication,
-      createBusiness,
-      createChannel,
-      createJob,
-      setJobStatus,
-      confirmTransactionCompletion,
-      submitFeedback,
-    ],
+    () => ({ state, status: state.status, ...actions }),
+    [state],
   );
 
   return (
@@ -200,9 +75,7 @@ export function MarketplaceProvider({ children }: { children: ReactNode }) {
 export function useMarketplace(): MarketplaceContextValue {
   const ctx = useContext(MarketplaceContext);
   if (!ctx) {
-    throw new Error(
-      "useMarketplace must be used within a MarketplaceProvider.",
-    );
+    throw new Error("useMarketplace must be used within a MarketplaceProvider.");
   }
   return ctx;
 }

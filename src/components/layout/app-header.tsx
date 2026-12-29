@@ -4,404 +4,201 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { IconBuildingStore, IconChevronDown, IconLogout, IconMenu2, IconUser, IconX } from "@tabler/icons-react";
 import { PageContainer } from "@/components/layout/page-container";
 import { useMarketplace } from "@/components/providers/marketplace-provider";
-import { Badge } from "@/components/ui/badge";
-import {
-  ChevronDownIcon,
-  LogOutIcon,
-  UserIcon,
-} from "@/components/ui/icons";
-import { supabaseMarketplaceRepository } from "@/lib/data/supabase-marketplace-repository";
 import { getRoleLabel } from "@/lib/data/marketplace-format";
-import { isSupabaseConfigured } from "@/lib/env";
 import { cn } from "@/lib/utils";
 import { signOutAction } from "@/modules/auth/session-actions";
 
-const AUTH_NAV_ITEMS = [
+const navigation = [
   { href: "/", label: "Tìm việc" },
-  { href: "/applications", label: "Ứng tuyển & Ca làm" },
   { href: "/worker", label: "Hồ sơ ứng viên" },
-  { href: "/business", label: "Quản lý cửa hàng" },
-  { href: "/account", label: "Tài khoản" },
-] as const;
+  { href: "/applications", label: "Đơn ứng tuyển" },
+];
 
-const GUEST_NAV_ITEMS = [{ href: "/", label: "Tìm việc" }] as const;
+function RoleSwitch() {
+  const { state, switchRole } = useMarketplace();
+  return (
+    <div role="group" aria-label="Chuyển đổi vai trò" className="flex rounded-lg bg-surface-subtle p-1">
+      {(["worker", "employer"] as const).map(role => (
+        <button
+          key={role}
+          type="button"
+          aria-pressed={state.account.activeRole === role}
+          onClick={() => switchRole(role)}
+          className="flex-1 rounded-md px-3 py-2 text-xs font-semibold text-ink-secondary aria-pressed:bg-surface aria-pressed:text-accent aria-pressed:shadow-xs"
+        >
+          {role === "worker" ? "Người tìm việc" : "Chủ quán"}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 export function AppHeader() {
   const pathname = usePathname();
-  const router = useRouter();
-  const { state, switchRole } = useMarketplace();
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
-  const [isLoggingOut, setIsLoggingOut] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
+  const { state, status } = useMarketplace();
+  return <HeaderBar key={`${pathname}:${state.account.id}`} loading={status === "loading" && !state.account.id} />;
+}
 
-  const configured = isSupabaseConfigured();
-  const isAuthenticated = Boolean(state.account.id);
-  const isWorker = state.account.activeRole === "worker";
-  const navItems = isAuthenticated ? AUTH_NAV_ITEMS : GUEST_NAV_ITEMS;
-  const userLabel =
-    state.account.displayName || state.account.fullName || "Tài khoản";
+function HeaderBar({ loading }: { loading: boolean }) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const { state: { account }, resetSession } = useMarketplace();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const signedIn = Boolean(account.id);
 
   useEffect(() => {
-    if (!accountMenuOpen) {
-      return;
+    if (!open) return;
+    function dismiss(event: Event) {
+      const target = event.target as Node;
+      if (!panel.current?.contains(target) && !trigger.current?.contains(target)) setOpen(false);
     }
-    function handleOutsideClick(event: MouseEvent) {
-      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
-        setAccountMenuOpen(false);
-      }
-    }
-    function handleEscape(event: KeyboardEvent) {
+    function escape(event: KeyboardEvent) {
       if (event.key === "Escape") {
-        setAccountMenuOpen(false);
+        setOpen(false);
+        trigger.current?.focus();
       }
     }
-    document.addEventListener("mousedown", handleOutsideClick);
-    document.addEventListener("keydown", handleEscape);
+    document.addEventListener("pointerdown", dismiss);
+    document.addEventListener("focusin", dismiss);
+    document.addEventListener("keydown", escape);
     return () => {
-      document.removeEventListener("mousedown", handleOutsideClick);
-      document.removeEventListener("keydown", handleEscape);
+      document.removeEventListener("pointerdown", dismiss);
+      document.removeEventListener("focusin", dismiss);
+      document.removeEventListener("keydown", escape);
     };
-  }, [accountMenuOpen]);
+  }, [open]);
 
-  async function handleLogout() {
-    if (isLoggingOut) {
-      return;
-    }
-    setIsLoggingOut(true);
+  async function logout() {
+    if (pending) return;
+    setPending(true);
+    setError("");
     try {
-      await signOutAction();
-      await supabaseMarketplaceRepository.refresh();
-      setAccountMenuOpen(false);
-      setMobileMenuOpen(false);
-      router.push("/login");
-      router.refresh();
+      const result = await signOutAction();
+      if (!result.ok) {
+        setError(result.message);
+        return;
+      }
+      void resetSession();
+      router.replace("/login");
+    } catch {
+      setError("Chưa thể đăng xuất. Vui lòng kiểm tra kết nối và thử lại.");
     } finally {
-      setIsLoggingOut(false);
+      setPending(false);
     }
   }
 
+  const businessLink = signedIn ? "/business" : "/register?role=employer";
+  const businessLabel = signedIn ? "Quản lý cửa hàng" : "Đăng tin tuyển dụng";
+
+  function links() {
+    return navigation.map(item => {
+      const active = item.href === pathname || (item.href === "/" && pathname.startsWith("/jobs/"));
+      return (
+        <Link
+          key={item.href}
+          href={item.href}
+          prefetch={signedIn || item.href === "/" ? null : false}
+          aria-current={active ? "page" : undefined}
+          className="nav-item"
+          onClick={() => setOpen(false)}
+        >
+          {item.label}
+        </Link>
+      );
+    });
+  }
+
   return (
-    <header className="sticky top-0 z-30 border-b border-border bg-surface/95 backdrop-blur-xs">
-      <PageContainer className="flex h-16 items-center justify-between gap-3">
-        <div className="flex items-center gap-6">
-          <Link
-            href="/"
-            className="flex items-center gap-2.5 text-sm font-semibold tracking-tight text-ink"
-          >
-            <Image
-              src="/logo.png"
-              alt="Logo Việc Làm F&B"
-              width={36}
-              height={36}
-              priority
-              className="h-9 w-9 shrink-0 rounded-full object-contain"
-            />
-            <span className="whitespace-nowrap">Việc Làm F&amp;B</span>
-          </Link>
+    <header className="sticky top-0 z-30 border-b border-border bg-surface">
+      <PageContainer className="flex h-16 items-center gap-4 lg:h-[76px] lg:gap-8 xl:gap-14">
+        <Link href="/" className="flex shrink-0 items-center gap-2.5 text-lg font-extrabold tracking-tight sm:text-xl" onClick={() => setOpen(false)}>
+          <Image src="/logo.png" alt="" width={40} height={40} className="size-9 rounded-full sm:size-10" />
+          <span>Việc làm <span className="text-accent">F&amp;B</span></span>
+        </Link>
 
-          <nav
-            aria-label="Điều hướng chính"
-            className="hidden items-center gap-1 lg:flex"
-          >
-            {navItems.map((item) => {
-              const active =
-                item.href === "/"
-                  ? pathname === "/" || pathname.startsWith("/jobs/")
-                  : pathname.startsWith(item.href);
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  className={cn(
-                    "rounded-lg px-3 py-1.5 text-sm font-medium transition-colors whitespace-nowrap",
-                    active
-                      ? "bg-accent-soft text-accent"
-                      : "text-ink-secondary hover:bg-surface-subtle hover:text-ink",
-                  )}
-                >
-                  {item.label}
-                </Link>
-              );
-            })}
-          </nav>
-        </div>
+        <nav aria-label="Điều hướng chính" className="main-nav hidden h-full items-stretch gap-6 lg:flex xl:gap-8">
+          {links()}
+        </nav>
 
-        <div className="flex items-center gap-2">
-          {isAuthenticated ? (
-            <>
-              <div
-                role="group"
-                aria-label="Chuyển đổi vai trò"
-                className="hidden items-center rounded-lg border border-border bg-surface-subtle p-0.5 sm:flex"
-              >
-                <button
-                  type="button"
-                  onClick={() => switchRole("worker")}
-                  className={cn(
-                    "rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
-                    isWorker
-                      ? "bg-surface text-ink shadow-2xs"
-                      : "text-ink-secondary hover:text-ink",
-                  )}
-                >
-                  Người tìm việc
-                </button>
-                <button
-                  type="button"
-                  onClick={() => switchRole("employer")}
-                  className={cn(
-                    "rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
-                    !isWorker
-                      ? "bg-surface text-ink shadow-2xs"
-                      : "text-ink-secondary hover:text-ink",
-                  )}
-                >
-                  Chủ quán
-                </button>
-              </div>
-
-              <div ref={menuRef} className="relative hidden md:block">
-                <button
-                  type="button"
-                  onClick={() => setAccountMenuOpen((prev) => !prev)}
-                  aria-expanded={accountMenuOpen}
-                  aria-haspopup="menu"
-                  className="inline-flex h-9 items-center gap-2 rounded-lg border border-border-strong bg-surface px-3 text-xs font-medium text-ink transition-colors hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-                >
-                  <UserIcon className="h-3.5 w-3.5 text-accent" />
-                  <span className="max-w-36 truncate">{userLabel}</span>
-                  <ChevronDownIcon
-                    className={cn(
-                      "h-3.5 w-3.5 text-ink-muted transition-transform",
-                      accountMenuOpen && "rotate-180",
-                    )}
-                  />
-                </button>
-
-                {accountMenuOpen ? (
-                  <div
-                    role="menu"
-                    className="absolute right-0 mt-2 w-64 rounded-xl border border-border bg-surface p-2 shadow-lg"
-                  >
-                    <div className="border-b border-border px-3 py-2.5">
-                      <p className="truncate text-sm font-semibold text-ink">
-                        {state.account.fullName}
-                      </p>
-                      {state.account.privateEmail ? (
-                        <p className="truncate text-xs text-ink-muted">
-                          {state.account.privateEmail}
-                        </p>
-                      ) : null}
-                      <Badge variant="verified" className="mt-2">
-                        {getRoleLabel(state.account.activeRole)}
-                      </Badge>
-                    </div>
-
-                    <div className="py-1">
-                      <Link
-                        href="/account"
-                        role="menuitem"
-                        onClick={() => setAccountMenuOpen(false)}
-                        className="flex items-center rounded-lg px-3 py-2 text-xs font-medium text-ink-secondary hover:bg-surface-subtle hover:text-ink"
-                      >
-                        Tài khoản &amp; Đổi vai trò
-                      </Link>
-                      <Link
-                        href="/worker"
-                        role="menuitem"
-                        onClick={() => setAccountMenuOpen(false)}
-                        className="flex items-center rounded-lg px-3 py-2 text-xs font-medium text-ink-secondary hover:bg-surface-subtle hover:text-ink"
-                      >
-                        Hồ sơ người tìm việc
-                      </Link>
-                      <Link
-                        href="/business"
-                        role="menuitem"
-                        onClick={() => setAccountMenuOpen(false)}
-                        className="flex items-center rounded-lg px-3 py-2 text-xs font-medium text-ink-secondary hover:bg-surface-subtle hover:text-ink"
-                      >
-                        Quản lý cửa hàng F&amp;B
-                      </Link>
-                      <Link
-                        href="/applications"
-                        role="menuitem"
-                        onClick={() => setAccountMenuOpen(false)}
-                        className="flex items-center rounded-lg px-3 py-2 text-xs font-medium text-ink-secondary hover:bg-surface-subtle hover:text-ink"
-                      >
-                        Đơn ứng tuyển &amp; Ca làm
-                      </Link>
-                    </div>
-
-                    {configured ? (
-                      <div className="border-t border-border pt-1">
-                        <button
-                          type="button"
-                          role="menuitem"
-                          disabled={isLoggingOut}
-                          onClick={handleLogout}
-                          className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium text-red-700 transition-colors hover:bg-red-50 disabled:opacity-50"
-                        >
-                          <LogOutIcon className="h-3.5 w-3.5" />
-                          <span>
-                            {isLoggingOut ? "Đang đăng xuất..." : "Đăng xuất"}
-                          </span>
-                        </button>
-                      </div>
-                    ) : null}
-                  </div>
-                ) : null}
-              </div>
-            </>
+        <div className="relative ml-auto flex items-center gap-2 text-sm font-semibold sm:gap-4">
+          {loading ? (
+            <div className="h-9 w-24 rounded-lg bg-surface-subtle motion-safe:animate-pulse" aria-label="Đang tải tài khoản" />
           ) : (
-            <div className="hidden items-center gap-2 sm:flex">
-              <Link
-                href="/login"
+            <>
+              <Link href={businessLink} className="hidden items-center gap-2 border-r border-border py-1 pr-4 text-accent hover:text-accent-hover lg:flex xl:pr-6">
+                <IconBuildingStore size={19} stroke={1.8} aria-hidden />
+                {businessLabel}
+              </Link>
+              {!signedIn && (
+                <>
+                  <Link href="/login" className="px-1 py-2 text-[13px] hover:text-accent sm:text-sm">Đăng nhập</Link>
+                  <Link href="/register" className="hidden h-10 items-center rounded-xl bg-accent px-5 text-white transition-colors hover:bg-accent-hover sm:flex">Đăng ký</Link>
+                </>
+              )}
+              <button
+                ref={trigger}
+                type="button"
+                aria-expanded={open}
+                aria-controls={open ? "account-navigation" : undefined}
+                aria-label={open ? "Đóng menu" : "Mở menu điều hướng"}
+                onClick={() => setOpen(value => !value)}
                 className={cn(
-                  "inline-flex h-9 items-center justify-center rounded-lg border border-border-strong bg-surface px-3.5 text-xs font-medium text-ink transition-colors hover:bg-surface-subtle",
-                  pathname === "/login" && "border-accent text-accent",
+                  "flex size-10 items-center justify-center gap-2 rounded-lg hover:bg-accent-soft",
+                  signedIn ? "lg:w-auto lg:px-2" : "lg:hidden",
                 )}
               >
-                Đăng nhập
-              </Link>
-              <Link
-                href="/register"
-                className="inline-flex h-9 items-center justify-center rounded-lg bg-accent px-3.5 text-xs font-medium text-white transition-colors hover:bg-accent-hover"
-              >
-                Đăng ký
-              </Link>
+                {signedIn && (
+                  <>
+                    <IconUser className="hidden size-5 text-accent lg:block" aria-hidden />
+                    <span className="hidden max-w-32 truncate lg:block">{account.displayName || account.fullName || "Tài khoản"}</span>
+                    <IconChevronDown aria-hidden className={cn("hidden size-4 transition-transform lg:block", open && "rotate-180")} />
+                  </>
+                )}
+                {open ? <IconX aria-hidden className="lg:hidden" /> : <IconMenu2 aria-hidden className="lg:hidden" />}
+              </button>
+            </>
+          )}
+          {open && (
+            <div
+              ref={panel}
+              id="account-navigation"
+              className={cn("nav-panel absolute top-[calc(100%+12px)] right-0 w-[min(20rem,calc(100vw-2rem))] overflow-y-auto rounded-2xl border border-border bg-surface p-3 shadow-lg", !signedIn && "lg:hidden")}
+            >
+              {signedIn && (
+                <div className="space-y-3 border-b border-border px-2 pt-1 pb-3">
+                  <div>
+                    <p className="truncate">{account.fullName}</p>
+                    <p className="mt-1 text-xs font-medium text-ink-muted">{getRoleLabel(account.activeRole)}</p>
+                    {account.privateEmail && <p className="truncate text-xs font-medium text-ink-muted">{account.privateEmail}</p>}
+                  </div>
+                  <RoleSwitch />
+                </div>
+              )}
+              <nav aria-label="Liên kết nhanh" className="grid gap-1">
+                {signedIn && <Link className="nav-item" href="/account" onClick={() => setOpen(false)}>Tài khoản</Link>}
+                {links()}
+                <Link className="nav-item" href={businessLink} onClick={() => setOpen(false)}>{businessLabel}</Link>
+                {signedIn ? (
+                  <button className="nav-item flex items-center gap-2 text-accent" type="button" disabled={pending} onClick={logout}>
+                    <IconLogout aria-hidden size={17} />
+                    {pending ? "Đang đăng xuất…" : "Đăng xuất"}
+                  </button>
+                ) : (
+                  <Link href="/register" className="rounded-xl bg-accent p-3 text-center text-white sm:hidden" onClick={() => setOpen(false)}>Đăng ký</Link>
+                )}
+              </nav>
+              {error && <p role="alert" className="p-2 text-sm text-red-700">{error}</p>}
             </div>
           )}
-
-          <button
-            type="button"
-            onClick={() => setMobileMenuOpen((prev) => !prev)}
-            aria-expanded={mobileMenuOpen}
-            aria-label="Mở menu điều hướng"
-            className="inline-flex h-9 items-center justify-center rounded-lg border border-border-strong bg-surface px-3 text-xs font-medium text-ink lg:hidden"
-          >
-            {mobileMenuOpen ? "Đóng" : "Menu"}
-          </button>
         </div>
       </PageContainer>
-
-      {mobileMenuOpen ? (
-        <div className="border-t border-border bg-surface py-3 lg:hidden">
-          <PageContainer className="space-y-3">
-            {isAuthenticated ? (
-              <>
-                <div className="flex items-center justify-between rounded-lg border border-border bg-surface-subtle p-2.5">
-                  <div className="min-w-0">
-                    <p className="truncate text-xs font-semibold text-ink">
-                      {state.account.fullName}
-                    </p>
-                    <p className="truncate text-[11px] text-ink-muted">
-                      {getRoleLabel(state.account.activeRole)}
-                    </p>
-                  </div>
-                  <div className="flex shrink-0 gap-1">
-                    <button
-                      type="button"
-                      onClick={() => switchRole("worker")}
-                      className={cn(
-                        "rounded-md px-2.5 py-1 text-xs font-medium",
-                        isWorker
-                          ? "bg-accent text-white"
-                          : "bg-surface text-ink-secondary",
-                      )}
-                    >
-                      Tìm việc
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => switchRole("employer")}
-                      className={cn(
-                        "rounded-md px-2.5 py-1 text-xs font-medium",
-                        !isWorker
-                          ? "bg-accent text-white"
-                          : "bg-surface text-ink-secondary",
-                      )}
-                    >
-                      Chủ quán
-                    </button>
-                  </div>
-                </div>
-
-                <nav aria-label="Điều hướng di động" className="grid gap-1">
-                  {navItems.map((item) => {
-                    const active =
-                      item.href === "/"
-                        ? pathname === "/" || pathname.startsWith("/jobs/")
-                        : pathname.startsWith(item.href);
-                    return (
-                      <Link
-                        key={item.href}
-                        href={item.href}
-                        onClick={() => setMobileMenuOpen(false)}
-                        className={cn(
-                          "rounded-lg px-3 py-2 text-sm font-medium transition-colors",
-                          active
-                            ? "bg-accent-soft text-accent"
-                            : "text-ink-secondary hover:bg-surface-subtle hover:text-ink",
-                        )}
-                      >
-                        {item.label}
-                      </Link>
-                    );
-                  })}
-                </nav>
-
-                {configured ? (
-                  <button
-                    type="button"
-                    disabled={isLoggingOut}
-                    onClick={handleLogout}
-                    className="flex w-full items-center justify-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-800 disabled:opacity-50"
-                  >
-                    <LogOutIcon className="h-3.5 w-3.5" />
-                    <span>
-                      {isLoggingOut ? "Đang đăng xuất..." : "Đăng xuất"}
-                    </span>
-                  </button>
-                ) : null}
-              </>
-            ) : (
-              <div className="space-y-3">
-                <nav aria-label="Điều hướng khách" className="grid gap-1">
-                  {navItems.map((item) => (
-                    <Link
-                      key={item.href}
-                      href={item.href}
-                      onClick={() => setMobileMenuOpen(false)}
-                      className="rounded-lg px-3 py-2 text-sm font-medium text-ink-secondary hover:bg-surface-subtle hover:text-ink"
-                    >
-                      {item.label}
-                    </Link>
-                  ))}
-                </nav>
-                <div className="grid grid-cols-2 gap-2">
-                  <Link
-                    href="/login"
-                    onClick={() => setMobileMenuOpen(false)}
-                    className="inline-flex h-9 items-center justify-center rounded-lg border border-border-strong bg-surface px-3 text-xs font-medium text-ink"
-                  >
-                    Đăng nhập
-                  </Link>
-                  <Link
-                    href="/register"
-                    onClick={() => setMobileMenuOpen(false)}
-                    className="inline-flex h-9 items-center justify-center rounded-lg bg-accent px-3 text-xs font-medium text-white"
-                  >
-                    Đăng ký
-                  </Link>
-                </div>
-              </div>
-            )}
-          </PageContainer>
-        </div>
-      ) : null}
     </header>
   );
 }

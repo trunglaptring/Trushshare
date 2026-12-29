@@ -74,13 +74,20 @@ export interface SubmitFeedbackPayload {
 
 export type ApplicationDecision = "shortlisted" | "accepted" | "rejected";
 
+export type MarketplaceStatus = "loading" | "ready" | "unconfigured" | "error";
+export interface MarketplaceSnapshot extends MarketplaceState {
+  status: MarketplaceStatus;
+}
+
 /**
  * Clean Data Access Layer contract for the F&B Workforce Marketplace.
  */
 export interface MarketplaceRepository {
-  getState(): MarketplaceState;
+  getState(): MarketplaceSnapshot;
   subscribe(onChange: () => void): () => void;
-  getServerSnapshot(): MarketplaceState;
+  getServerSnapshot(): MarketplaceSnapshot;
+  refresh(): Promise<void>;
+  resetSession(): Promise<void>;
 
   switchRole(role: ParticipantRole): Promise<ActionResult> | ActionResult;
   updateAccountDetails(

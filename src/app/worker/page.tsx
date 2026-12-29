@@ -5,6 +5,9 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
+import { ActionNotice } from "@/app/_components/action-notice";
+import type { ActionResult } from "@/lib/data/marketplace-repository";
+import { MarketplacePage } from "@/app/_components/marketplace-page";
 import { PageContainer } from "@/components/layout/page-container";
 import { useMarketplace } from "@/components/providers/marketplace-provider";
 import { Button } from "@/components/ui/button";
@@ -34,21 +37,36 @@ const workerFormSchema = z.object({
     .string()
     .trim()
     .min(3, "Vui lòng nhập khu vực sinh sống/học tập.")
-    .max(120),
+    .max(120, "Khu vực tối đa 120 ký tự."),
   availabilitySummary: z
     .string()
     .trim()
     .min(5, "Vui lòng nêu khung giờ rảnh.")
-    .max(240),
-  skillsText: z.string().trim().max(400),
+    .max(240, "Khung giờ tối đa 240 ký tự."),
+  skillsText: z
+    .string()
+    .trim()
+    .max(400, "Danh sách kỹ năng tối đa 400 ký tự.")
+    .refine((text) => {
+      const skills = text.split(",").map((skill) => skill.trim()).filter(Boolean);
+      return skills.length <= 15 && skills.every((skill) => skill.length <= 40);
+    }, "Tối đa 15 kỹ năng, mỗi kỹ năng không quá 40 ký tự."),
   isStudent: z.boolean(),
 });
 
 type WorkerFormValues = z.infer<typeof workerFormSchema>;
 
 export default function WorkerProfilePage() {
+  return (
+    <MarketplacePage requireAccount>
+      <WorkerProfileEditor />
+    </MarketplacePage>
+  );
+}
+
+function WorkerProfileEditor() {
   const { state, updateWorkerProfile } = useMarketplace();
-  const [saveMessage, setSaveMessage] = useState<string | null>(null);
+  const [notice, setNotice] = useState<ActionResult | null>(null);
 
   const profile = state.workerProfiles.find(
     (wp) => wp.userId === state.account.id,
@@ -72,17 +90,13 @@ export default function WorkerProfilePage() {
       : undefined,
   });
 
-  if (!profile) {
-    return null;
-  }
-
   async function onSubmit(values: WorkerFormValues) {
-    const res = await updateWorkerProfile(values);
-    setSaveMessage(res.message);
+    setNotice(null);
+    setNotice(await updateWorkerProfile(values));
   }
 
   return (
-    <PageContainer className="py-8 sm:py-10">
+    <PageContainer className="py-8 wrap-anywhere sm:py-10">
       <div className="space-y-8">
         <SectionHeader
           action={
@@ -100,7 +114,13 @@ export default function WorkerProfilePage() {
 
         <div className="grid gap-6 lg:grid-cols-12">
           <div className="lg:col-span-7">
-            <WorkerProfileView profile={profile} />
+            {profile ? (
+              <WorkerProfileView profile={profile} />
+            ) : (
+              <p className="text-sm text-ink-secondary">
+                Điền thông tin và lưu để tạo hồ sơ ứng viên đầu tiên của bạn.
+              </p>
+            )}
           </div>
 
           <div className="lg:col-span-5">
@@ -117,19 +137,11 @@ export default function WorkerProfilePage() {
                   className="space-y-4"
                   noValidate
                 >
-                  {saveMessage ? (
-                    <div
-                      role="status"
-                      className="rounded-lg border border-accent-border bg-accent-soft px-3.5 py-2.5 text-xs font-medium text-accent"
-                    >
-                      {saveMessage}
-                    </div>
-                  ) : null}
-
                   <div className="space-y-1.5">
                     <Label htmlFor="headline">Tiêu đề giới thiệu</Label>
                     <Input
                       id="headline"
+                      readOnly={isSubmitting}
                       hasError={Boolean(errors.headline)}
                       {...register("headline")}
                     />
@@ -140,6 +152,7 @@ export default function WorkerProfilePage() {
                     <Label htmlFor="bio">Giới thiệu kinh nghiệm</Label>
                     <Textarea
                       id="bio"
+                      readOnly={isSubmitting}
                       hasError={Boolean(errors.bio)}
                       {...register("bio")}
                     />
@@ -150,6 +163,7 @@ export default function WorkerProfilePage() {
                     <Label htmlFor="schoolOrDistrict">Khu vực</Label>
                     <Input
                       id="schoolOrDistrict"
+                      readOnly={isSubmitting}
                       hasError={Boolean(errors.schoolOrDistrict)}
                       {...register("schoolOrDistrict")}
                     />
@@ -162,6 +176,7 @@ export default function WorkerProfilePage() {
                     </Label>
                     <Input
                       id="availabilitySummary"
+                      readOnly={isSubmitting}
                       hasError={Boolean(errors.availabilitySummary)}
                       {...register("availabilitySummary")}
                     />
@@ -174,6 +189,7 @@ export default function WorkerProfilePage() {
                     </Label>
                     <Input
                       id="skillsText"
+                      readOnly={isSubmitting}
                       hasError={Boolean(errors.skillsText)}
                       {...register("skillsText")}
                     />
@@ -183,18 +199,20 @@ export default function WorkerProfilePage() {
                   <label className="flex items-center gap-2 text-sm text-ink">
                     <input
                       type="checkbox"
+                      disabled={isSubmitting}
                       className="h-4 w-4 rounded border-border-strong accent-accent"
                       {...register("isStudent")}
                     />
                     <span>Hiện đang là sinh viên</span>
                   </label>
 
+                  <ActionNotice result={notice} />
                   <Button
                     type="submit"
                     className="w-full"
                     disabled={isSubmitting}
                   >
-                    Lưu hồ sơ ứng viên
+                    {isSubmitting ? "Đang lưu…" : "Lưu hồ sơ ứng viên"}
                   </Button>
                 </form>
               </CardContent>
