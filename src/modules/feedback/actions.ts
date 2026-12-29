@@ -31,7 +31,7 @@ export async function submitFeedbackAction(
   const supabase = await createSupabaseServerClient();
   const { data: tx } = await supabase
     .from("work_transactions")
-    .select("id, worker_id, employer_id")
+    .select("id, worker_id, employer_id, status")
     .eq("id", parsed.data.transactionId)
     .single();
 
@@ -45,6 +45,10 @@ export async function submitFeedbackAction(
     return { ok: false, message: "Bạn không tham gia giao dịch này." };
   }
 
+  if (tx.status !== "completed") {
+    return { ok: false, message: "Chỉ được đánh giá khi giao dịch đã hoàn thành." };
+  }
+
   const { error } = await supabase.from("feedbacks").insert({
     transaction_id: tx.id,
     author_id: user.id,
@@ -56,11 +60,14 @@ export async function submitFeedbackAction(
     comment: parsed.data.comment,
   });
 
+  if (error?.code === "23505") {
+    return { ok: false, message: "Bạn đã đánh giá giao dịch này." };
+  }
   if (error) {
     return { ok: false, message: mapDatabaseError(error) };
   }
 
   revalidatePath("/applications");
   revalidatePath("/worker");
-  return { ok: true, message: "Đã lưu nhận xét hai chiều." };
+  return { ok: true, message: isWorker ? "Đã gửi đánh giá doanh nghiệp." : "Đã gửi đánh giá người làm." };
 }

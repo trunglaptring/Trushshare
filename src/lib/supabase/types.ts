@@ -1,4 +1,4 @@
-﻿export type Json =
+export type Json =
   | string
   | number
   | boolean
@@ -652,6 +652,92 @@ export type Database = {
           },
         ]
       }
+      wallet_entries: {
+        Row: {
+          amount: number
+          created_at: string
+          id: string
+          job_id: string | null
+          kind: string
+          order_code: string | null
+          owner_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          amount: number
+          created_at?: string
+          id?: string
+          job_id?: string | null
+          kind: string
+          order_code?: string | null
+          owner_id: string
+        }
+        Update: {
+          amount?: number
+          created_at?: string
+          id?: string
+          job_id?: string | null
+          kind?: string
+          order_code?: string | null
+          owner_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "wallet_entries_job_id_fkey"
+            columns: ["job_id"]
+            isOneToOne: false
+            referencedRelation: "jobs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "wallet_entries_order_code_fkey"
+            columns: ["order_code"]
+            isOneToOne: true
+            referencedRelation: "wallet_orders"
+            referencedColumns: ["code"]
+          },
+          {
+            foreignKeyName: "wallet_entries_owner_id_fkey"
+            columns: ["owner_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      wallet_orders: {
+        Row: {
+          amount: number
+          code: string
+          created_at: string
+          owner_id: string
+          sepay_id: number | null
+        }
+        ComputedFields: never
+        Insert: {
+          amount: number
+          code?: string
+          created_at?: string
+          owner_id?: string
+          sepay_id?: number | null
+        }
+        Update: {
+          amount?: number
+          code?: string
+          created_at?: string
+          owner_id?: string
+          sepay_id?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "wallet_orders_owner_id_fkey"
+            columns: ["owner_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       work_transactions: {
         Row: {
           agreed_job_title: string
@@ -931,6 +1017,15 @@ export type Database = {
       }
     }
     Functions: {
+      buy_promotion: {
+        Args: {
+          p_job: string
+          p_kind: string
+          p_price: number
+          p_request: string
+        }
+        Returns: string
+      }
       can_read_dispute_evidence: {
         Args: { p_object_name: string; p_user_id?: string }
         Returns: boolean
@@ -946,6 +1041,15 @@ export type Database = {
       can_upload_verification_document: {
         Args: { p_object_name: string; p_user_id?: string }
         Returns: boolean
+      }
+      current_promotions: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          expires: string
+          job_id: string
+          kind: string
+          started: string
+        }[]
       }
       get_application_job_context: {
         Args: { p_job_id: string }
@@ -972,6 +1076,7 @@ export type Database = {
         Args: { p_business_id: string }
         Returns: boolean
       }
+      is_channel_listed: { Args: { p_channel_id: string }; Returns: boolean }
       is_job_open_for_application: {
         Args: { p_job_id: string }
         Returns: boolean
@@ -984,7 +1089,23 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: boolean
       }
+      public_reviews: {
+        Args: { p_kind: string; p_offset?: number; p_target: string }
+        Returns: {
+          as_agreed: boolean
+          clear_communication: boolean
+          posted_on: string
+          review_id: string
+          review_text: string
+          work_again: boolean
+        }[]
+      }
+      settle_sepay: {
+        Args: { p_amount: number; p_code: string; p_event: number }
+        Returns: boolean
+      }
       try_parse_uuid: { Args: { p_value: string }; Returns: string }
+      wallet_balance: { Args: Record<PropertyKey, never>; Returns: number }
     }
     Enums: {
       application_status:

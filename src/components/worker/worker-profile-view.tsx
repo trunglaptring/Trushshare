@@ -7,40 +7,11 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
-import {
-  CheckCircleIcon,
-  ClockIcon,
-  MapPinIcon,
-  ShieldCheckIcon,
-} from "@/components/ui/icons";
-import type {
-  DemoFeedback,
-  DemoWorkerProfile,
-  DemoWorkTransaction,
-} from "@/lib/demo/marketplace-data";
-import {
-  formatPayRate,
-  getDemoVerificationMeta,
-} from "@/lib/demo/marketplace-store";
+import { ClockIcon, MapPinIcon } from "@/components/ui/icons";
+import { PublicReviews } from "@/components/public-reviews";
+import type { WorkerProfile } from "@/lib/data/marketplace-types";
 
-interface WorkerProfileViewProps {
-  profile: DemoWorkerProfile;
-  feedbacks: DemoFeedback[];
-  transactions: DemoWorkTransaction[];
-}
-
-export function WorkerProfileView({
-  profile,
-  feedbacks,
-  transactions,
-}: WorkerProfileViewProps) {
-  const verificationMeta = getDemoVerificationMeta(
-    profile.demoVerificationStatus,
-  );
-  const completedTransactions = transactions.filter(
-    (tx) => tx.workerId === profile.userId && tx.status === "completed",
-  );
-
+export function WorkerProfileView({ profile }: { profile: WorkerProfile }) {
   return (
     <div className="space-y-6">
       <Card>
@@ -58,12 +29,6 @@ export function WorkerProfileView({
               {profile.isStudent ? (
                 <Badge variant="neutral">Sinh viên</Badge>
               ) : null}
-              <Badge
-                variant={verificationMeta.variant}
-                title={verificationMeta.hint}
-              >
-                {verificationMeta.label}
-              </Badge>
             </div>
           </div>
         </CardHeader>
@@ -154,87 +119,7 @@ export function WorkerProfileView({
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <CardTitle>Phản hồi hai chiều từ giao dịch thực</CardTitle>
-              <CardDescription>
-                Chỉ hiển thị nhận xét gắn với giao dịch đã hoàn thành — không có
-                điểm số hay xếp hạng.
-              </CardDescription>
-            </div>
-            <Badge variant="neutral">
-              {completedTransactions.length} giao dịch hoàn tất
-            </Badge>
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {feedbacks.length === 0 ? (
-            <EmptyState
-              title="Chưa có phản hồi từ giao dịch"
-              description="Nhận xét chỉ được tạo sau khi hai bên xác nhận hoàn tất một giao dịch công việc."
-            />
-          ) : (
-            feedbacks.map((fb) => {
-              const relatedTx = transactions.find(
-                (tx) => tx.id === fb.transactionId,
-              );
-              return (
-                <div
-                  key={fb.id}
-                  className="space-y-3 rounded-xl border border-border bg-surface-subtle/40 p-4"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <p className="text-sm font-semibold text-ink">
-                        {fb.authorName}
-                      </p>
-                      {relatedTx ? (
-                        <p className="text-xs text-ink-muted">
-                          Giao dịch: {relatedTx.agreedJobTitle} (
-                          {formatPayRate(
-                            relatedTx.agreedPayRateAmount,
-                            relatedTx.agreedPayUnit,
-                          )}
-                          )
-                        </p>
-                      ) : null}
-                    </div>
-                    <span className="font-mono text-xs text-ink-muted">
-                      {new Date(fb.createdAt).toLocaleDateString("vi-VN")}
-                    </span>
-                  </div>
-
-                  <div className="flex flex-wrap gap-2 text-xs">
-                    <span className="inline-flex items-center gap-1 rounded-full border border-border bg-surface px-2.5 py-0.5 text-ink-secondary">
-                      <CheckCircleIcon className="h-3.5 w-3.5 text-accent" />
-                      {fb.workCompletedAsAgreed
-                        ? "Hoàn thành đúng thỏa thuận"
-                        : "Chưa đúng hoàn toàn thỏa thuận"}
-                    </span>
-                    <span className="inline-flex items-center gap-1 rounded-full border border-border bg-surface px-2.5 py-0.5 text-ink-secondary">
-                      <ShieldCheckIcon className="h-3.5 w-3.5 text-accent" />
-                      {fb.communicationClear
-                        ? "Trao đổi rõ ràng"
-                        : "Cần cải thiện trao đổi"}
-                    </span>
-                    <span className="inline-flex items-center gap-1 rounded-full border border-border bg-surface px-2.5 py-0.5 text-ink-secondary">
-                      {fb.wouldWorkAgain
-                        ? "Sẵn sàng hợp tác lại"
-                        : "Chưa dự kiến hợp tác lại"}
-                    </span>
-                  </div>
-
-                  <p className="text-sm leading-relaxed text-ink-secondary">
-                    “{fb.comment}”
-                  </p>
-                </div>
-              );
-            })
-          )}
-        </CardContent>
-      </Card>
+      <PublicReviews kind="worker" id={profile.userId} />
     </div>
   );
 }

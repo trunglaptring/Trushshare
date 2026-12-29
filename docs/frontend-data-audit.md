@@ -1,6 +1,8 @@
 # Frontend Data Architecture Audit
 
-This document audits the current frontend data flow, local/persistent state, repository abstraction, and database schema alignment without modifying any database migrations or breaking the existing demo UI.
+As of 2026-12-29, the frontend uses only the [Supabase repository](../src/lib/data/supabase-marketplace-repository.ts). The initial state contains an anonymous guest and empty collections. The app no longer reads browser fixtures or offers a reset button. Shared [types](../src/lib/data/marketplace-types.ts) and [formatters](../src/lib/data/marketplace-format.ts) live in the data layer.
+
+The audit below describes the previous implementation. References to removed modules are historical.
 
 ---
 

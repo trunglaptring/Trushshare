@@ -1,5 +1,7 @@
 "use client";
 
+import { PublicReviews } from "@/components/public-reviews";
+
 import { zodResolver } from "@hookform/resolvers/zod";
 import Link from "next/link";
 import { useParams } from "next/navigation";
@@ -31,10 +33,9 @@ import { FieldError, Input, Label, Textarea } from "@/components/ui/input";
 import {
   formatPayRate,
   getApplicationStatusLabel,
-  getDemoVerificationMeta,
   getEmploymentTypeLabel,
   getJobStatusLabel,
-} from "@/lib/demo/marketplace-store";
+} from "@/lib/data/marketplace-format";
 
 const applyFormSchema = z.object({
   coverNote: z
@@ -94,7 +95,7 @@ export default function JobDetailPage() {
       <PageContainer className="py-12">
         <EmptyState
           title="Không tìm thấy tin tuyển dụng"
-          description="Tin tuyển dụng này không tồn tại hoặc đã bị gỡ khỏi hệ thống mẫu."
+          description="Tin tuyển dụng này không tồn tại hoặc đã bị gỡ."
           action={
             <Link
               href="/"
@@ -108,10 +109,7 @@ export default function JobDetailPage() {
     );
   }
 
-  const verificationMeta = getDemoVerificationMeta(
-    business.demoVerificationStatus,
-  );
-  const isOwnStore = business.ownerId === state.account.id;
+  const isOwnStore = Boolean(state.account.id) && business.ownerId === state.account.id;
 
   async function onSubmit(values: ApplyFormValues) {
     if (!job) {
@@ -146,12 +144,6 @@ export default function JobDetailPage() {
                   </Badge>
                   <Badge variant={job.status === "open" ? "verified" : "neutral"}>
                     {getJobStatusLabel(job.status)}
-                  </Badge>
-                  <Badge
-                    variant={verificationMeta.variant}
-                    title={verificationMeta.hint}
-                  >
-                    {verificationMeta.label}
                   </Badge>
                 </div>
 
@@ -230,9 +222,6 @@ export default function JobDetailPage() {
                     <StoreIcon className="h-4 w-4 text-accent" />
                     <CardTitle>Thông tin cửa hàng &amp; doanh nghiệp</CardTitle>
                   </div>
-                  <Badge variant={verificationMeta.variant}>
-                    {verificationMeta.label}
-                  </Badge>
                 </div>
                 <CardDescription>
                   {business.brandName} · {business.businessType}
@@ -259,6 +248,7 @@ export default function JobDetailPage() {
                 </p>
               </CardContent>
             </Card>
+            <PublicReviews kind="business" id={business.id} />
           </div>
 
           <div className="lg:col-span-4">

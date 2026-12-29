@@ -25,10 +25,9 @@ import { Select } from "@/components/ui/select";
 import {
   formatPayRate,
   getApplicationStatusLabel,
-  getDemoVerificationMeta,
   getEmploymentTypeLabel,
   getJobStatusLabel,
-} from "@/lib/demo/marketplace-store";
+} from "@/lib/data/marketplace-format";
 import type { JobStatus } from "@/lib/supabase/enums";
 
 const channelFormSchema = z.object({
@@ -285,9 +284,6 @@ export default function BusinessDashboardPage() {
     );
   }
 
-  const businessVerification = getDemoVerificationMeta(
-    primaryBusiness.demoVerificationStatus,
-  );
 
   async function handleCreateChannel(values: ChannelFormValues) {
     if (!primaryBusiness) {
@@ -350,9 +346,9 @@ export default function BusinessDashboardPage() {
           description="Quản lý các kênh tuyển dụng theo từng chi nhánh cửa hàng, đăng tin tuyển dụng và xét duyệt ứng viên."
           action={
             <div className="flex flex-wrap items-center gap-2">
-              <Badge variant={businessVerification.variant}>
-                {businessVerification.label}
-              </Badge>
+              <Link href="/business/wallet" className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white">
+                Ví &amp; dịch vụ
+              </Link>
               {state.account.activeRole !== "employer" ? (
                 <Button
                   variant="secondary"
@@ -575,6 +571,11 @@ export default function BusinessDashboardPage() {
                       </CardContent>
 
                       <CardFooter className="flex flex-wrap gap-2">
+                        {job.status === "open" && (
+                          <Link href={`/business/wallet?job=${job.id}`} className="text-sm font-medium text-accent hover:underline">
+                            Đẩy tin · Tuyển gấp
+                          </Link>
+                        )}
                         <div className="flex flex-wrap gap-2">
                           {job.status !== "open" ? (
                             <Button

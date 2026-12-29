@@ -13,7 +13,7 @@ import {
   UserIcon,
 } from "@/components/ui/icons";
 import { supabaseMarketplaceRepository } from "@/lib/data/supabase-marketplace-repository";
-import { getRoleLabel } from "@/lib/demo/marketplace-store";
+import { getRoleLabel } from "@/lib/data/marketplace-format";
 import { isSupabaseConfigured } from "@/lib/env";
 import { cn } from "@/lib/utils";
 import { signOutAction } from "@/modules/auth/session-actions";

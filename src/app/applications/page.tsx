@@ -1,5 +1,6 @@
 "use client";
 
+import { TransactionBadge } from "@/components/transaction-badge";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { PageContainer } from "@/components/layout/page-container";
@@ -21,14 +22,16 @@ import { SectionHeader } from "@/components/ui/section-header";
 import {
   formatPayRate,
   getApplicationStatusLabel,
-} from "@/lib/demo/marketplace-store";
+} from "@/lib/data/marketplace-format";
 import { cn } from "@/lib/utils";
 
 function FeedbackMiniForm({
   transactionId,
+  businessName,
   onSubmitted,
 }: {
   transactionId: string;
+  businessName?: string;
   onSubmitted: (msg: { ok: boolean; message: string }) => void;
 }) {
   const { submitFeedback } = useMarketplace();
@@ -37,24 +40,34 @@ function FeedbackMiniForm({
   const [wouldWorkAgain, setWouldWorkAgain] = useState(true);
   const [comment, setComment] = useState("");
 
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (comment.trim().length < 5) {
-      onSubmitted({
-        ok: false,
-        message: "Vui lòng nhập nhận xét tối thiểu 5 ký tự.",
-      });
+    if (pending) return;
+    if (comment.trim().length < 5 || comment.trim().length > 1000) {
+      setError("Vui lòng nhập nhận xét từ 5 đến 1.000 ký tự.");
       return;
     }
 
-    const res = await submitFeedback({
-      transactionId,
-      workCompletedAsAgreed: workAsAgreed,
-      communicationClear: commClear,
-      wouldWorkAgain,
-      comment,
-    });
-    onSubmitted(res);
+    setPending(true);
+    setError("");
+    try {
+      const res = await submitFeedback({
+        transactionId,
+        workCompletedAsAgreed: workAsAgreed,
+        communicationClear: commClear,
+        wouldWorkAgain,
+        comment: comment.trim(),
+      });
+      if (res.ok) onSubmitted(res);
+      else setError(res.message);
+    } catch {
+      setError("Không thể gửi đánh giá. Vui lòng kiểm tra kết nối và thử lại.");
+    } finally {
+      setPending(false);
+    }
   }
 
   return (
@@ -63,7 +76,12 @@ function FeedbackMiniForm({
       className="space-y-3 rounded-xl border border-border bg-surface-subtle/60 p-4"
     >
       <p className="text-xs font-semibold text-ink">
-        Gửi phản hồi hai chiều (tối đa 1 lần cho giao dịch này)
+        {businessName !== undefined
+          ? <>Đánh giá doanh nghiệp · {businessName}</>
+          : "Đánh giá người làm"}
+      </p>
+      <p className="text-xs text-ink-secondary">
+        Mỗi bên được gửi một lần cho mỗi giao dịch. Nhận xét và các tiêu chí sẽ hiển thị công khai, kể cả với khách chưa đăng nhập. Không ghi thông tin cá nhân hoặc liên hệ.
       </p>
       <div className="flex flex-wrap gap-4 text-xs text-ink-secondary">
         <label className="flex items-center gap-1.5">
@@ -100,13 +118,15 @@ function FeedbackMiniForm({
         </Label>
         <Input
           id={`fb-${transactionId}`}
+          maxLength={1000}
           value={comment}
           onChange={(e) => setComment(e.target.value)}
           placeholder="Nhận xét về ca làm việc, thanh toán hoặc phối hợp..."
         />
       </div>
-      <Button type="submit" size="sm">
-        Gửi nhận xét
+      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+      <Button type="submit" size="sm" disabled={pending}>
+        {pending ? "Đang gửi…" : "Gửi đánh giá"}
       </Button>
     </form>
   );
@@ -466,15 +486,15 @@ export default function ApplicationsPage() {
         )}
 
         {/* Work transactions & bilateral completion/feedback */}
-        <section className="space-y-4 border-t border-border pt-6">
+        <section id="transactions" className="scroll-mt-24 space-y-4 border-t border-border pt-6">
           <div>
             <h2 className="text-lg font-semibold text-ink">
-              Giao dịch công việc &amp; Xác nhận hoàn thành (
+              Lịch sử giao dịch (
               {userTransactions.length})
             </h2>
             <p className="text-xs text-ink-secondary">
               Điều khoản thù lao gốc được giữ bất biến. Cần cả người lao động và
-              chủ quán xác nhận để chuyển sang trạng thái hoàn thành.
+              chủ quán xác nhận để chuyển sang trạng thái hoàn thành. Sau đó, bạn có thể đánh giá doanh nghiệp ngay dưới ca đã làm.
             </p>
           </div>
 
@@ -490,6 +510,9 @@ export default function ApplicationsPage() {
                 const userAlreadyConfirmed = isWorker
                   ? Boolean(tx.workerCompletedConfirmedAt)
                   : Boolean(tx.employerCompletedConfirmedAt);
+                const received = state.feedbacks.find(
+                  (fb) => fb.transactionId === tx.id && fb.recipientId === state.account.id,
+                );
                 const userFeedback = state.feedbacks.find(
                   (fb) =>
                     fb.transactionId === tx.id &&
@@ -509,15 +532,7 @@ export default function ApplicationsPage() {
                             {tx.workerName}
                           </CardDescription>
                         </div>
-                        <Badge
-                          variant={
-                            tx.status === "completed" ? "verified" : "pending"
-                          }
-                        >
-                          {tx.status === "completed"
-                            ? "Đã hoàn thành"
-                            : "Đang thực hiện"}
-                        </Badge>
+                        <TransactionBadge status={tx.status} />
                       </div>
                     </CardHeader>
 
@@ -552,6 +567,15 @@ export default function ApplicationsPage() {
                         </div>
                       </div>
 
+                      {tx.status === "disputed" && (
+                        <p className="text-sm text-amber-800">Tranh chấp đang được xem xét. Chưa có kết luận về trách nhiệm của bên nào.</p>
+                      )}
+                      {tx.status === "completed" && received && (
+                        <div className="rounded-lg bg-surface-subtle p-3 text-sm">
+                          <p className="font-semibold">Phản hồi từ {isWorker ? "cửa hàng" : "người làm"}</p>
+                          <p className="mt-1 break-words">{received.comment || "Không có nhận xét bằng lời."}</p>
+                        </div>
+                      )}
                       <div className="flex flex-wrap gap-3 text-xs text-ink-secondary">
                         <span className="inline-flex items-center gap-1">
                           <CheckCircleIcon
@@ -587,13 +611,14 @@ export default function ApplicationsPage() {
                         userFeedback ? (
                           <div className="rounded-lg border border-accent-border bg-accent-soft/50 p-3 text-xs text-ink-secondary">
                             <p className="font-semibold text-accent">
-                              Bạn đã gửi phản hồi cho giao dịch này
+                              {isWorker ? "Bạn đã đánh giá doanh nghiệp" : "Bạn đã đánh giá người làm"}
                             </p>
                             <p className="mt-1">“{userFeedback.comment}”</p>
                           </div>
                         ) : (
                           <FeedbackMiniForm
                             transactionId={tx.id}
+                            businessName={isWorker ? tx.employerBrandName : undefined}
                             onSubmitted={setNotice}
                           />
                         )

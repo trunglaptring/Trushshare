@@ -2,33 +2,20 @@
 
 import { cookies } from "next/headers";
 import type {
-  DemoVerificationLabel,
-  MarketplaceDemoState,
-} from "@/lib/demo/marketplace-data";
+  MarketplaceState,
+} from "@/lib/data/marketplace-types";
 import { isSupabaseConfigured } from "@/lib/env";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
-import type { ParticipantRole, VerificationStatus } from "@/lib/supabase/enums";
+import type { ParticipantRole } from "@/lib/supabase/enums";
 import { getAuthenticatedUser } from "@/modules/auth";
 import {
   ACTIVE_ROLE_COOKIE,
   ensureAuthenticatedProfile,
 } from "@/modules/auth/profile-sync";
 
-function mapVerification(status: VerificationStatus | null): DemoVerificationLabel {
-  switch (status) {
-    case "verified":
-      return "demo_reviewed";
-    case "pending":
-      return "demo_pending";
-    case "rejected":
-    default:
-      return "demo_unverified";
-  }
-}
-
 export async function loadMarketplaceStateAction(): Promise<{
   configured: boolean;
-  state: MarketplaceDemoState | null;
+  state: MarketplaceState | null;
 }> {
   if (!isSupabaseConfigured()) {
     return { configured: false, state: null };
@@ -80,7 +67,6 @@ export async function loadMarketplaceStateAction(): Promise<{
     brand_name: string;
     business_type: string;
     short_description: string | null;
-    verification_status: VerificationStatus;
   }> = [];
   let privateContact: { phone: string | null; contact_email: string | null } | null =
     null;
@@ -141,7 +127,7 @@ export async function loadMarketplaceStateAction(): Promise<{
       supabase
         .from("businesses")
         .select(
-          "id, owner_id, brand_name, business_type, short_description, verification_status",
+          "id, owner_id, brand_name, business_type, short_description",
         )
         .eq("owner_id", user.id),
       supabase
@@ -154,7 +140,9 @@ export async function loadMarketplaceStateAction(): Promise<{
         .from("work_transactions")
         .select("*")
         .order("started_at", { ascending: false }),
-      supabase.from("feedbacks").select("*").order("created_at", { ascending: false }),
+      supabase.from("feedbacks").select("*")
+        .or(`author_id.eq.${user.id},recipient_id.eq.${user.id}`)
+        .order("created_at", { ascending: false }),
     ]);
 
     ownedBusinesses = myBusinesses ?? [];
@@ -166,7 +154,7 @@ export async function loadMarketplaceStateAction(): Promise<{
 
   const businessById = new Map<
     string,
-    MarketplaceDemoState["businesses"][number]
+    MarketplaceState["businesses"][number]
   >();
 
   for (const pb of publicBusinesses ?? []) {
@@ -177,7 +165,6 @@ export async function loadMarketplaceStateAction(): Promise<{
       brandName: pb.brand_name ?? "Cửa hàng F&B",
       businessType: pb.business_type ?? "F&B",
       city: "",
-      demoVerificationStatus: mapVerification(pb.verification_status),
       shortDescription: pb.short_description ?? "",
     });
   }
@@ -189,17 +176,13 @@ export async function loadMarketplaceStateAction(): Promise<{
       brandName: ob.brand_name,
       businessType: ob.business_type,
       city: "",
-      demoVerificationStatus: mapVerification(ob.verification_status),
       shortDescription: ob.short_description ?? "",
     });
   }
 
   const userProfile = user ? profileMap.get(user.id) : undefined;
-  const userWorkerProfile = user
-    ? (workerProfiles ?? []).find((wp) => wp.user_id === user.id)
-    : undefined;
 
-  const state: MarketplaceDemoState = {
+  const state: MarketplaceState = {
     account: {
       id: user?.id ?? "",
       fullName: userProfile?.full_name ?? "Khách",
@@ -207,9 +190,6 @@ export async function loadMarketplaceStateAction(): Promise<{
       activeRole: resolvedRole,
       privatePhone: privateContact?.phone ?? "",
       privateEmail: privateContact?.contact_email ?? user?.email ?? "",
-      demoVerificationStatus: userWorkerProfile
-        ? mapVerification(userWorkerProfile.verification_status)
-        : "demo_unverified",
     },
     workerProfiles: (workerProfiles ?? []).map((wp) => {
       const p = profileMap.get(wp.user_id);
@@ -231,7 +211,6 @@ export async function loadMarketplaceStateAction(): Promise<{
           period: e.period,
           summary: e.summary,
         })),
-        demoVerificationStatus: mapVerification(wp.verification_status),
       };
     }),
     businesses: Array.from(businessById.values()),

@@ -20,10 +20,8 @@ import type {
   UpdateAccountPayload,
   UpdateWorkerProfilePayload,
 } from "@/lib/data/marketplace-repository";
-import { demoMarketplaceRepository } from "@/lib/data/demo-marketplace-repository";
 import { supabaseMarketplaceRepository } from "@/lib/data/supabase-marketplace-repository";
-import type { MarketplaceDemoState } from "@/lib/demo/marketplace-data";
-import { isSupabaseConfigured } from "@/lib/env";
+import type { MarketplaceState } from "@/lib/data/marketplace-types";
 import type { JobStatus, ParticipantRole } from "@/lib/supabase/enums";
 
 export type {
@@ -38,7 +36,7 @@ export type {
 };
 
 interface MarketplaceContextValue {
-  state: MarketplaceDemoState;
+  state: MarketplaceState;
   switchRole: (role: ParticipantRole) => void;
   updateAccountDetails: (
     input: UpdateAccountPayload,
@@ -75,14 +73,11 @@ interface MarketplaceContextValue {
   submitFeedback: (
     input: SubmitFeedbackPayload,
   ) => ActionResult | Promise<ActionResult>;
-  resetDemoData: () => void;
 }
 
 const MarketplaceContext = createContext<MarketplaceContextValue | null>(null);
 
-const activeRepository: MarketplaceRepository = isSupabaseConfigured()
-  ? supabaseMarketplaceRepository
-  : demoMarketplaceRepository;
+const activeRepository: MarketplaceRepository = supabaseMarketplaceRepository;
 
 const subscribe = (onStoreChange: () => void) =>
   activeRepository.subscribe(onStoreChange);
@@ -162,10 +157,6 @@ export function MarketplaceProvider({ children }: { children: ReactNode }) {
     [],
   );
 
-  const resetDemoData = useCallback(() => {
-    void activeRepository.reset();
-  }, []);
-
   const value = useMemo<MarketplaceContextValue>(
     () => ({
       state,
@@ -181,7 +172,6 @@ export function MarketplaceProvider({ children }: { children: ReactNode }) {
       setJobStatus,
       confirmTransactionCompletion,
       submitFeedback,
-      resetDemoData,
     }),
     [
       state,
@@ -197,7 +187,6 @@ export function MarketplaceProvider({ children }: { children: ReactNode }) {
       setJobStatus,
       confirmTransactionCompletion,
       submitFeedback,
-      resetDemoData,
     ],
   );
 

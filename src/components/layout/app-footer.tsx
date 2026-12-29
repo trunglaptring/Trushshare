@@ -16,7 +16,7 @@ export function AppFooter() {
           />
           <div className="space-y-1">
             <p className="text-sm font-semibold text-ink">
-              Nền tảng Tuyển dụng Ngành F&amp;B
+              Marketplace thông tin tuyển dụng F&amp;B
             </p>
             <p className="text-xs text-ink-muted">
               Minh bạch điều khoản ca làm, phản hồi hai chiều từ giao dịch thực,

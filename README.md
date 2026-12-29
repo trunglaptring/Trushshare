@@ -124,3 +124,32 @@ All contributions must follow [AGENTS.md](AGENTS.md), including:
 - Zod validation for all external inputs.
 - RLS enabled on all user-related tables; private contact info and dispute evidence gated by default.
 - No public user rankings or trust scores.
+
+### Marketplace thông tin tuyển dụng F&B
+
+Giao diện không hiển thị trạng thái xác minh hồ sơ cá nhân hoặc doanh nghiệp. Ứng dụng chỉ sử dụng dữ liệu Supabase. Khi chưa cấu hình Supabase, danh sách tin tuyển dụng trống.
+
+Mở `/applications#transactions` để xem giao dịch của tài khoản hiện tại. Nhãn tranh chấp dựa trên trạng thái giao dịch, không công khai hồ sơ hay bằng chứng.
+
+### Đánh giá doanh nghiệp
+
+Trong Hồ sơ ứng viên, chọn **Đánh giá doanh nghiệp** rồi tìm ca đã hoàn thành trong lịch sử giao dịch. Người làm có thể gửi một nhận xét từ 5 đến 1.000 ký tự cho doanh nghiệp của ca đó. Hệ thống xác định người nhận theo giao dịch, kể cả khi tài khoản có cả hai vai trò. Khách chưa đăng nhập có thể xem nhận xét và tiêu chí từ giao dịch hoàn thành trên thẻ tin, trang chi tiết tin và hồ sơ người làm. Hàm public_reviews phân trang theo doanh nghiệp của giao dịch hoặc hồ sơ người làm, ẩn tên tác giả và lọc một số định dạng email, số điện thoại, liên kết. Không nhập thông tin riêng tư vào nhận xét. Nhận xét về doanh nghiệp không xuất hiện trong hồ sơ ứng viên của chủ doanh nghiệp.
+
+### Ví dịch vụ tuyển dụng
+
+Tại **Quản lý cửa hàng → Ví & dịch vụ** (`/business/wallet`), chủ tin có thể nạp VND và mua dịch vụ cho tin đang mở. Đẩy tin lên đầu giá 29.000đ trong 1 giờ, lượt mới nhất đứng trước. Tuyển gấp giá 49.000đ trong 24 giờ, chỉ gắn nhãn. Tạm dừng tin không dừng đồng hồ. Ví dùng chung cho các cửa hàng cùng chủ. Lịch sử hiển thị 15 giao dịch gần nhất.
+
+Áp dụng migration `20261227000001_wallet.sql`. Số dư là tổng bút toán, mua dịch vụ khóa theo người dùng và không cho mua trùng trong thời gian hiệu lực. Thay giá cần cập nhật cả hàm, ràng buộc SQL qua migration và danh mục trong `src/modules/wallet`.
+
+#### Cấu hình SePay
+
+1. Liên kết ngân hàng trên SePay. Tạo webhook tiền vào cho riêng tài khoản đó, POST tới `https://<tên-miền>/api/sepay` truy cập được từ SePay. Chọn HMAC-SHA256 và payload có các trường `id`, `gateway`, `accountNumber`, `transferType`, `transferAmount`, `content`.
+2. Đặt biến môi trường máy chủ `SEPAY_BANK` theo gateway, `SEPAY_ACCOUNT` theo accountNumber, `SEPAY_WEBHOOK_SECRET` theo khóa ký và `SUPABASE_SERVICE_ROLE_KEY` của đúng dự án. Tách môi trường thử và thật. Triển khai lại sau khi cấu hình. Không dùng URL Preview yêu cầu đăng nhập Vercel cho webhook.
+3. Kiểm tra QR, số tiền, tài khoản và mã TS trước khi mở cho khách. Chữ ký dùng nội dung gốc và thời gian lệch tối đa 300 giây. Đối soát thủ công các giao dịch sai mã, sai tiền hoặc chuyển nhiều lần cho một mã trong lịch sử SePay. Không cộng lại khi webhook gửi lặp.
+4. Chạy `node --test tests/sepay.test.mjs` với Node 24+ và `supabase/tests/wallet.sql` trong cơ sở dữ liệu kiểm thử. Kịch bản SQL tự rollback.
+
+[Tài liệu xác thực SePay](https://developer.sepay.vn/vi/sepay-webhooks/xac-thuc) · [Tạo VietQR](https://developer.sepay.vn/vi/tien-ich-khac/tao-qr-code)
+
+### Hiển thị tin tuyển dụng
+
+Tin đang mở trên kênh hoạt động của doanh nghiệp đang chờ duyệt hoặc đã được duyệt hiển thị công khai. Doanh nghiệp đang chờ duyệt chỉ xuất hiện trong danh mục khi có tin đủ điều kiện. Doanh nghiệp bị từ chối không xuất hiện công khai. Người dùng cần đăng nhập để ứng tuyển. Kiểm thử quyền xem và nộp đơn trong `supabase/tests/job_visibility.sql` tự hoàn tác dữ liệu thử.

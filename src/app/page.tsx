@@ -1,5 +1,8 @@
 "use client";
 
+import { PublicReviews } from "@/components/public-reviews";
+
+import { usePromotions } from "@/modules/wallet/use-promotions";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { PageContainer } from "@/components/layout/page-container";
@@ -18,7 +21,6 @@ import {
   ClockIcon,
   MapPinIcon,
   SearchIcon,
-  ShieldCheckIcon,
   StoreIcon,
   WalletIcon,
 } from "@/components/ui/icons";
@@ -26,15 +28,15 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import {
   formatPayRate,
-  getDemoVerificationMeta,
   getEmploymentTypeLabel,
-} from "@/lib/demo/marketplace-store";
+} from "@/lib/data/marketplace-format";
 import type { EmploymentType } from "@/lib/supabase/enums";
 
 type SalaryFilter = "all" | "hourly_34" | "hourly_36" | "shift_250";
 
 export default function HomePage() {
   const { state } = useMarketplace();
+  const promotions = usePromotions();
   const [keyword, setKeyword] = useState("");
   const [locationFilter, setLocationFilter] = useState("all");
   const [salaryFilter, setSalaryFilter] = useState<SalaryFilter>("all");
@@ -63,10 +65,14 @@ export default function HomePage() {
         const userApplication = state.applications.find(
           (app) => app.jobId === job.id && app.workerId === state.account.id,
         );
-        return { job, channel, business, userApplication };
+        const paid = promotions.filter(p => p.job_id === job.id);
+        const boosted = paid.find(p => p.kind === "boost");
+        const urgent = paid.some(p => p.kind === "urgent");
+        return { job, channel, business, userApplication, urgent, boost: boosted ? Date.parse(boosted.started) : 0 };
       })
-      .filter(({ channel, business }) => Boolean(channel?.isActive && business));
-  }, [state.applications, state.account.id, state.businesses, state.channels, state.jobs]);
+      .filter(({ channel, business }) => Boolean(channel?.isActive && business))
+      .sort((a,b) => b.boost - a.boost);
+  }, [state.applications, state.account.id, state.businesses, state.channels, state.jobs, promotions]);
 
   const filteredJobs = useMemo(() => {
     const query = keyword.trim().toLowerCase();
@@ -135,17 +141,13 @@ export default function HomePage() {
           <div className="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
             <div className="max-w-2xl space-y-3">
               <div className="inline-flex items-center gap-2 rounded-full border border-accent-border bg-accent-soft px-3 py-1 text-xs font-medium text-accent">
-                <ShieldCheckIcon className="h-3.5 w-3.5" />
-                <span>Minh bạch điều khoản · Phản hồi từ giao dịch thực</span>
+                <span>Dành cho cửa hàng và người làm theo ca</span>
               </div>
               <h1 className="text-2xl font-semibold tracking-tight text-ink sm:text-3xl">
-                Tìm việc làm F&amp;B bán thời gian phù hợp lịch học và ca làm
+                Marketplace thông tin tuyển dụng F&amp;B
               </h1>
               <p className="text-sm leading-relaxed text-ink-secondary sm:text-base">
-                Kết nối trực tiếp sinh viên, nhân sự bán thời gian với kênh tuyển
-                dụng từng cửa hàng F&amp;B. Thỏa thuận mức thù lao và ca làm rõ
-                ràng ngay khi nhận việc — không sử dụng bảng xếp hạng hay điểm uy
-                tín.
+                Xem lịch làm và mức thù lao trước khi ứng tuyển. Khi cửa hàng chấp nhận đơn, hệ thống lưu lịch và thù lao đã chốt để hai bên đối chiếu, xác nhận và gửi phản hồi.
               </p>
             </div>
 
@@ -259,14 +261,11 @@ export default function HomePage() {
             />
           ) : (
             <div className="grid gap-4 md:grid-cols-2">
-              {filteredJobs.map(({ job, channel, business, userApplication }) => {
+              {filteredJobs.map(({ job, channel, business, userApplication, boost, urgent }) => {
                 if (!channel || !business) {
                   return null;
                 }
-                const verificationMeta = getDemoVerificationMeta(
-                  business.demoVerificationStatus,
-                );
-                const isOwnStore = business.ownerId === state.account.id;
+                const isOwnStore = Boolean(state.account.id) && business.ownerId === state.account.id;
 
                 return (
                   <Card
@@ -279,12 +278,6 @@ export default function HomePage() {
                           <StoreIcon className="h-3.5 w-3.5 text-ink-muted" />
                           <span>{business.brandName}</span>
                         </div>
-                        <Badge
-                          variant={verificationMeta.variant}
-                          title={verificationMeta.hint}
-                        >
-                          {verificationMeta.label}
-                        </Badge>
                       </div>
 
                       <div>
@@ -304,6 +297,8 @@ export default function HomePage() {
 
                     <CardContent className="space-y-3 text-sm">
                       <div className="flex flex-wrap gap-2">
+                        {boost > 0 && <Badge variant="verified">Tin được tài trợ</Badge>}
+                        {urgent && <Badge variant="pending">Tuyển gấp</Badge>}
                         <Badge variant="neutral">
                           {getEmploymentTypeLabel(job.employmentType)}
                         </Badge>
@@ -333,6 +328,7 @@ export default function HomePage() {
                           </span>
                         </div>
                       </div>
+                      <PublicReviews kind="business" id={business.id} compact />
                     </CardContent>
 
                     <CardFooter>

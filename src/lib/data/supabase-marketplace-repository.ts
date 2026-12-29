@@ -10,8 +10,7 @@ import type {
   UpdateAccountPayload,
   UpdateWorkerProfilePayload,
 } from "@/lib/data/marketplace-repository";
-import type { MarketplaceDemoState } from "@/lib/demo/marketplace-data";
-import { INITIAL_DEMO_STATE } from "@/lib/demo/marketplace-data";
+import type { MarketplaceState } from "@/lib/data/marketplace-types";
 import { isSupabaseConfigured } from "@/lib/env";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import type { JobStatus, ParticipantRole } from "@/lib/supabase/enums";
@@ -32,10 +31,9 @@ import {
 } from "@/modules/profiles/actions";
 import { confirmTransactionCompletionAction } from "@/modules/transactions/actions";
 
-const EMPTY_SUPABASE_STATE: MarketplaceDemoState = {
-  ...INITIAL_DEMO_STATE,
+const EMPTY_SUPABASE_STATE: MarketplaceState = {
   account: {
-    ...INITIAL_DEMO_STATE.account,
+    activeRole: "worker",
     id: "",
     fullName: "Khách",
     displayName: "Khách",
@@ -52,16 +50,16 @@ const EMPTY_SUPABASE_STATE: MarketplaceDemoState = {
 };
 
 export class SupabaseMarketplaceRepository implements MarketplaceRepository {
-  private snapshot: MarketplaceDemoState = EMPTY_SUPABASE_STATE;
+  private snapshot: MarketplaceState = EMPTY_SUPABASE_STATE;
   private listeners = new Set<() => void>();
   private initialized = false;
   private hasExplicitRoleChoice = false;
 
-  getState(): MarketplaceDemoState {
+  getState(): MarketplaceState {
     return this.snapshot;
   }
 
-  getServerSnapshot(): MarketplaceDemoState {
+  getServerSnapshot(): MarketplaceState {
     return EMPTY_SUPABASE_STATE;
   }
 
@@ -210,9 +208,6 @@ export class SupabaseMarketplaceRepository implements MarketplaceRepository {
     return res;
   }
 
-  async reset(): Promise<void> {
-    await this.refresh();
-  }
 }
 
 export const supabaseMarketplaceRepository = new SupabaseMarketplaceRepository();

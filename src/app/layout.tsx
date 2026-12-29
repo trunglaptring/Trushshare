@@ -18,11 +18,11 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: {
-    default: "Việc Làm F&B | Kết nối nhân sự bán thời gian & cửa hàng F&B",
+    default: "Việc Làm F&B | Marketplace thông tin tuyển dụng F&B",
     template: "%s | Việc Làm F&B",
   },
   description:
-    "Nền tảng tuyển dụng ngành F&B kết nối sinh viên, nhân sự bán thời gian và các kênh tuyển dụng cửa hàng với thông tin minh bạch.",
+    "Marketplace thông tin tuyển dụng F&B cho cửa hàng và người làm theo ca. Xem lịch sử giao dịch, phản hồi hai chiều và trạng thái tranh chấp.",
 };
 
 export default function RootLayout({

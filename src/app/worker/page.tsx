@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
@@ -75,10 +76,6 @@ export default function WorkerProfilePage() {
     return null;
   }
 
-  const receivedFeedbacks = state.feedbacks.filter(
-    (fb) => fb.recipientId === profile.userId,
-  );
-
   async function onSubmit(values: WorkerFormValues) {
     const res = await updateWorkerProfile(values);
     setSaveMessage(res.message);
@@ -88,6 +85,14 @@ export default function WorkerProfilePage() {
     <PageContainer className="py-8 sm:py-10">
       <div className="space-y-8">
         <SectionHeader
+          action={
+            <Link
+              href="/applications#transactions"
+              className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover"
+            >
+              Đánh giá doanh nghiệp
+            </Link>
+          }
           eyebrow="Hồ sơ ứng viên"
           title="Giới thiệu bản thân, kinh nghiệm & phản hồi"
           description="Thông tin công khai giúp cửa hàng F&B đánh giá mức độ phù hợp lịch ca. Số điện thoại và email riêng tư luôn được bảo vệ mặc định."
@@ -95,11 +100,7 @@ export default function WorkerProfilePage() {
 
         <div className="grid gap-6 lg:grid-cols-12">
           <div className="lg:col-span-7">
-            <WorkerProfileView
-              profile={profile}
-              feedbacks={receivedFeedbacks}
-              transactions={state.transactions}
-            />
+            <WorkerProfileView profile={profile} />
           </div>
 
           <div className="lg:col-span-5">
@@ -107,8 +108,7 @@ export default function WorkerProfilePage() {
               <CardHeader>
                 <CardTitle>Chỉnh sửa hồ sơ người tìm việc</CardTitle>
                 <CardDescription>
-                  Thay đổi được lưu cục bộ trong trình duyệt để kiểm thử luồng
-                  ứng tuyển.
+                  Cập nhật kinh nghiệm, kỹ năng và thời gian có thể nhận ca.
                 </CardDescription>
               </CardHeader>
               <CardContent>

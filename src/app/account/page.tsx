@@ -21,10 +21,7 @@ import { LogOutIcon, ShieldCheckIcon } from "@/components/ui/icons";
 import { FieldError, Input, Label } from "@/components/ui/input";
 import { SectionHeader } from "@/components/ui/section-header";
 import { supabaseMarketplaceRepository } from "@/lib/data/supabase-marketplace-repository";
-import {
-  getDemoVerificationMeta,
-  getRoleLabel,
-} from "@/lib/demo/marketplace-store";
+import { getRoleLabel } from "@/lib/data/marketplace-format";
 import { isSupabaseConfigured } from "@/lib/env";
 import { cn } from "@/lib/utils";
 import { signOutAction } from "@/modules/auth/session-actions";
@@ -52,15 +49,11 @@ export default function AccountPage() {
     state,
     switchRole,
     updateAccountDetails,
-    resetDemoData,
   } = useMarketplace();
   const [notice, setNotice] = useState<string | null>(null);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const configured = isSupabaseConfigured();
 
-  const verificationMeta = getDemoVerificationMeta(
-    state.account.demoVerificationStatus,
-  );
 
   const {
     register,
@@ -88,11 +81,6 @@ export default function AccountPage() {
           eyebrow="Tài khoản & Vai trò"
           title="Chuyển đổi vai trò Người tìm việc / Chủ quán"
           description="Trên nền tảng, một tài khoản duy nhất có thể vừa tìm việc bán thời gian vừa quản lý cửa hàng F&B của riêng mình."
-          action={
-            <Badge variant={verificationMeta.variant}>
-              {verificationMeta.label}
-            </Badge>
-          }
         />
 
         {notice ? (
@@ -208,9 +196,7 @@ export default function AccountPage() {
             <Card>
               <CardHeader>
                 <CardTitle>
-                  {configured
-                    ? "Bảo mật phiên đăng nhập & Quyền riêng tư"
-                    : "Chế độ dữ liệu mẫu & Quyền riêng tư"}
+                  Bảo mật phiên đăng nhập &amp; Quyền riêng tư
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-3 text-xs leading-relaxed text-ink-secondary">
@@ -245,25 +231,7 @@ export default function AccountPage() {
                       {isLoggingOut ? "Đang đăng xuất..." : "Đăng xuất"}
                     </span>
                   </Button>
-                ) : (
-                  <>
-                    <p>
-                      Dữ liệu hiện tại chỉ lưu cục bộ trong{" "}
-                      <code className="font-mono text-ink">localStorage</code>{" "}
-                      để minh họa.
-                    </p>
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      onClick={() => {
-                        resetDemoData();
-                        setNotice("Đã khôi phục toàn bộ dữ liệu mẫu ban đầu.");
-                      }}
-                    >
-                      Khôi phục dữ liệu mẫu ban đầu
-                    </Button>
-                  </>
-                )}
+                ) : null}
               </CardContent>
             </Card>
 

@@ -4,7 +4,7 @@ import type {
   ParticipantRole,
   PayUnit,
 } from "@/lib/supabase/enums";
-import type { MarketplaceDemoState } from "@/lib/demo/marketplace-data";
+import type { MarketplaceState } from "@/lib/data/marketplace-types";
 
 export interface ActionResult {
   ok: boolean;
@@ -76,14 +76,11 @@ export type ApplicationDecision = "shortlisted" | "accepted" | "rejected";
 
 /**
  * Clean Data Access Layer contract for the F&B Workforce Marketplace.
- *
- * Allows swapping the local demo implementation for a Supabase-backed
- * implementation (via Server Actions / Route Handlers) without rewriting UI components.
  */
 export interface MarketplaceRepository {
-  getState(): MarketplaceDemoState;
+  getState(): MarketplaceState;
   subscribe(onChange: () => void): () => void;
-  getServerSnapshot(): MarketplaceDemoState;
+  getServerSnapshot(): MarketplaceState;
 
   switchRole(role: ParticipantRole): Promise<ActionResult> | ActionResult;
   updateAccountDetails(
@@ -119,5 +116,4 @@ export interface MarketplaceRepository {
   submitFeedback(
     input: SubmitFeedbackPayload,
   ): Promise<ActionResult> | ActionResult;
-  reset(): Promise<void> | void;
 }

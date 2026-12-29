@@ -19,7 +19,7 @@ export default function WorkerDetailPage() {
       <PageContainer className="py-12">
         <EmptyState
           title="Không tìm thấy hồ sơ ứng viên"
-          description="Hồ sơ ứng viên này không tồn tại trong bộ dữ liệu mẫu."
+          description="Hồ sơ ứng viên này không tồn tại hoặc không còn công khai."
           action={
             <Link
               href="/business"
@@ -33,10 +33,6 @@ export default function WorkerDetailPage() {
     );
   }
 
-  const receivedFeedbacks = state.feedbacks.filter(
-    (fb) => fb.recipientId === profile.userId,
-  );
-
   return (
     <PageContainer className="py-8 sm:py-10">
       <div className="mx-auto max-w-3xl space-y-6">
@@ -48,11 +44,7 @@ export default function WorkerDetailPage() {
           <span>Quay lại Bảng điều khiển cửa hàng</span>
         </Link>
 
-        <WorkerProfileView
-          profile={profile}
-          feedbacks={receivedFeedbacks}
-          transactions={state.transactions}
-        />
+        <WorkerProfileView profile={profile} />
       </div>
     </PageContainer>
   );
